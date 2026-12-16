@@ -1,0 +1,106 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,6 +5,8 @@
+ include(CMakePackageConfigHelpers)
+ include(cmake/CyveylTracing.cmake)
+ 
++option(CYVEYL_ENABLE_CYNDOF "Enable optional CyNDOF shader in the HDR pass" OFF)
++set(CYNDOF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../CyNDOF" CACHE PATH "CyNDOF sources")
+ option(CYVEYL_BUILD_TESTS "Build Cyveyl contract and headless GPU regression tests" OFF)
+ option(CYVEYL_BUILD_EXAMPLES "Build Cyveyl integration examples" OFF)
+ option(CYVEYL_BUILD_SANDBOX "Build Cyveyl interactive viewer sandbox" OFF)
+@@ -340,6 +342,15 @@
+ # Shader Compilation Target (built whenever slangc is available; installed to share/Cyveyl/spv
+ # so consumers get the exact precompiled SPIR-V; also used by Tests, Measurements, Examples, Sandbox)
+ # ---------------------------------------------------------------------------
++if(CYVEYL_ENABLE_CYNDOF)
++    if(NOT EXISTS "${CYNDOF_DIR}/shaders/CyNDOF.slang")
++        message(FATAL_ERROR "CYNDOF_DIR needs shaders/CyNDOF.slang")
++    endif()
++    target_compile_definitions(CyveylCore PUBLIC CYVEYL_ENABLE_CYNDOF=1)
++    set(_cyveyl_dof_opts DEFINES CYVEYL_ENABLE_CYNDOF=1)
++    set(_cyveyl_dof_include "${CYNDOF_DIR}/shaders")
++    set(_cyveyl_dof_dep "${CYNDOF_DIR}/shaders/CyNDOF.slang")
++endif()
+ set(_cyveyl_shader_out_dir "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+ set(_cyveyl_shader_includes
+     "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+@@ -551,7 +562,7 @@
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/postprocess/MotionBlur.slang" ENTRY csMotionBlur STAGE compute OUTPUT "${_spv_motion_blur_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/interop/FlatBuffer.slang" ENTRY csTextureToFlatBuffer STAGE compute OUTPUT "${_spv_flat_to_buffer_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/interop/FlatBuffer.slang" ENTRY csFlatBufferToTexture STAGE compute OUTPUT "${_spv_flat_to_texture_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+-    cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/postprocess/DepthOfField.slang" ENTRY csDepthOfField STAGE compute OUTPUT "${_spv_dof_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
++    cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/postprocess/DepthOfField.slang" ENTRY csDepthOfField STAGE compute OUTPUT "${_spv_dof_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} ${_cyveyl_dof_include} DEPENDS ${_common_shader_deps} ${_cyveyl_dof_dep} ${_cyveyl_dof_opts})
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/geometry/MassiveInstancing.slang" ENTRY csMassiveInstanceCull STAGE compute OUTPUT "${_spv_massive_cull_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/raster/VirtualShadowMap.slang" ENTRY csVsmMarkPages STAGE compute OUTPUT "${_spv_vsm_mark_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+     cyveyl_compile_slang_shader(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/cyveyl/raster/VirtualShadowMap.slang" ENTRY csVsmAllocatePages STAGE compute OUTPUT "${_spv_vsm_alloc_cs}" INCLUDE_DIRS ${_cyveyl_shader_includes} DEPENDS ${_common_shader_deps})
+--- a/include/cyveyl/renderer/RenderSettings.h
++++ b/include/cyveyl/renderer/RenderSettings.h
+@@ -140,6 +140,10 @@
+ 
+     // Cinematic Post-Processing: Depth of Field, Motion Blur & 3D Color Grading LUT (v0.5)
+     bool enableDepthOfField = false;
++#if defined(CYVEYL_ENABLE_CYNDOF)
++    // Borrowed device address of the validated 8-32-32-3 FP32 model. Zero keeps native DOF.
++    u64 cyndofWeights = 0;
++#endif
+     f32 dofFocusDistance = 400.0f; // centimetres
+     f32 dofApertureFStop = 2.8f;
+     f32 dofFocalLengthMm = 50.0f;
+--- a/src/renderer/Renderer.cpp
++++ b/src/renderer/Renderer.cpp
+@@ -6740,6 +6740,13 @@
+                 dp.apertureFStop = cfg->dofApertureFStop;
+                 dp.focalLengthMm = cfg->dofFocalLengthMm;
+                 dp.maxBlurPixels = cfg->dofMaxBlurPixels;
++#if defined(CYVEYL_ENABLE_CYNDOF)
++                if(cfg->cyndofWeights && !(cfg->cyndofWeights & 7u) && dp.focusDistance > .1f*dp.focalLengthMm &&
++                   dp.focalLengthMm>0 && dp.apertureFStop>0 && dp.maxBlurPixels>0 && dp.maxBlurPixels<=24){
++                    dp.pad0=static_cast<u32>(cfg->cyndofWeights);
++                    dp.pad1=static_cast<u32>(cfg->cyndofWeights>>32);
++                }
++#endif
+                 (void)device_->uploadBuffer(dofParamsBuf_[frameSlot], &dp, sizeof(dp));
+                 ResolvePushConstants push{device_->getBufferDeviceAddress(dofParamsBuf_[frameSlot])};
+                 cmd.bindComputePipeline(dofPipeline_);
+--- a/shaders/cyveyl/postprocess/DepthOfField.slang
++++ b/shaders/cyveyl/postprocess/DepthOfField.slang
+@@ -43,6 +43,20 @@
+     return clamp(cocRadiusPixels, 0.0, maxBlurPx);
+ }
+ 
++#if defined(CYVEYL_ENABLE_CYNDOF)
++float3 ndColor(int2 q) {
++    return gSampledTextures[NonUniformResourceIndex(pc.params[0].hdrInSampledIndex)].Load(int3(q,0)).rgb;
++}
++float ndCoc(int2 q) {
++    DepthOfFieldParams p=pc.params[0];
++    float d=gSampledTextures[NonUniformResourceIndex(p.depthSampledIndex)].Load(int3(q,0)).x;
++    float invZ=max(d,0)/max(p.camera[0].cameraDeltaAndNear.w,.0001);
++    float f=p.focalLengthMm*.1, a=f/(2*p.apertureFStop);
++    return (p.height/2.4)*a*f*(1-p.focusDistance*invZ)/(p.focusDistance-f);
++}
++#include "CyNDOF.slang"
++#endif
++
+ [shader("compute")]
+ [numthreads(8, 8, 1)]
+ void csDepthOfField(uint3 tid : SV_DispatchThreadID) {
+@@ -56,6 +70,17 @@
+     SamplerState samp = gSamplers[NonUniformResourceIndex(p.linearSamplerIndex)];
+     RWTexture2D<float4> outTex = gStorageTextures[NonUniformResourceIndex(p.hdrOutStorageIndex)];
+ 
++#if defined(CYVEYL_ENABLE_CYNDOF)
++    uint64_t address=uint64_t(p.pad0)|(uint64_t(p.pad1)<<32);
++    if(address!=0){
++        int2 pixel=int2(tid.xy);
++        float radius=min(p.maxBlurPixels,7.0);
++        NdOutput o=ndSpatial(pixel,int2(p.width,p.height)-1,clamp(ndCoc(pixel),-radius,radius),
++            radius,0,0,(float*)address,32,nullptr,0,0,0);
++        outTex[tid.xy]=float4(o.color,1);
++        return;
++    }
++#endif
+     GpuCameraData cam = p.camera[0];
+     float2 invRes = 1.0 / float2(float(p.width), float(p.height));
+     float2 uv = (float2(tid.xy) + 0.5) * invRes;

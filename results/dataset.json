@@ -1,0 +1,35 @@
+{
+  "version": "CNF1",
+  "scene": 4,
+  "frame": 3,
+  "trajectory": "caméra latérale + rack focus, src/data.cpp",
+  "frame_size": [
+    48,
+    48
+  ],
+  "roi": [
+    8,
+    8,
+    32,
+    32
+  ],
+  "exposure": 1,
+  "units": "m",
+  "rgb": "linear float32",
+  "motion": "previous-current UV, top left",
+  "jitter_px": [
+    0,
+    0
+  ],
+  "aperture_m": 0.17,
+  "vertical_fov_rad": 1.05,
+  "focus_m": 1.55,
+  "spp": 4,
+  "ref_spp": 512,
+  "seed": 711,
+  "bounces": 1,
+  "size_bytes": 525396,
+  "sha256": "ccfd889e762914179c76912613f200271ce5021003b59eee2696670921f07b7f",
+  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "file": "build/mini.cnf"
+}

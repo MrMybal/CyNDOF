@@ -1,0 +1,408 @@
+{
+  "version": "0.1.0",
+  "qualification": "expérimental synthétique uniquement",
+  "runtime": "CyNNL 0.4.0",
+  "units": "m, rad, px, HDR RGB linéaire",
+  "features": [
+    "CoC signé / 8",
+    "L(base)",
+    "L(alternative)",
+    "L(premier plan)",
+    "contraste",
+    "couverture ou protection nette",
+    "norme UV lentille (0 en RT)",
+    "spp / 4 (0.25 en RT)"
+  ],
+  "L": "log1p(max(0,(R+G+B)/3))/4",
+  "weights": "FP32 little endian, matrices sortie × entrée puis biais, ReLU cachée, sigmoïdes en décodage",
+  "outputs": [
+    "poids du noyau alternatif",
+    "correction de couverture",
+    "confiance temporelle"
+  ],
+  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "source_sha256": {
+    "src/session.cpp": "78dd2ef05de044589d7e8e00985edb471336c86628102b64cda5826bb934a0a3",
+    "src/train.cpp": "8cce118d2f8ec7caffbb5b50e8a353d49c0b9926b5cce65f88992b40264caaab",
+    "shaders/CyNDOF.slang": "a61529f17c57ea2c6c2126543972ef3db06d3da4124cfba3edeb29f1a8eafd39"
+  },
+  "network_seed": 931,
+  "batch_seed": 902,
+  "batch_pixels": 96,
+  "train_scenes": [
+    0,
+    1,
+    2
+  ],
+  "validation_scenes": [
+    3
+  ],
+  "test_scenes": [
+    4,
+    5
+  ],
+  "data_seed": 711,
+  "frame_size": [
+    48,
+    48
+  ],
+  "roi": [
+    8,
+    8,
+    32,
+    32
+  ],
+  "coc_px": [
+    -7,
+    7
+  ],
+  "bounces": 1,
+  "exposure": 1,
+  "jitter_px": [
+    0,
+    0
+  ],
+  "trajectory": "shift_px = min(t,3) * (0.44 + 0.065 * scene) / z",
+  "aperture_by_scene_m": "0.122 + 0.012 * scene",
+  "reference_train_spp": 128,
+  "reference_test_spp": 512,
+  "training_cap_px": 7,
+  "training_aperture_m": [
+    0.122,
+    0.134,
+    0.146
+  ],
+  "shape": "circle",
+  "vertical_fov_rad": 1.05,
+  "focus_m": [
+    1,
+    1,
+    1,
+    1.55,
+    5,
+    5
+  ],
+  "limitations": "Deux plans, visibilité analytique, translation, pas de verre, pas de transport indirect. Mesures Vulkan absentes.",
+  "mode": "pt",
+  "spp": [
+    1,
+    2,
+    4
+  ],
+  "topology": [
+    8,
+    32,
+    32,
+    3
+  ],
+  "selected": {
+    "variant": "1",
+    "width": "32",
+    "steps": "180",
+    "validation_loss": "0.122407"
+  },
+  "scores": [
+    {
+      "scene": "4",
+      "spp": "1",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.235085",
+      "median": "0.0111545",
+      "p95": "1.30309",
+      "edge_mae": "0.212324"
+    },
+    {
+      "scene": "4",
+      "spp": "1",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.169754",
+      "median": "0.0218064",
+      "p95": "1.05986",
+      "edge_mae": "0.160104"
+    },
+    {
+      "scene": "4",
+      "spp": "1",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.146041",
+      "median": "0.0226583",
+      "p95": "0.760856",
+      "edge_mae": "0.133366"
+    },
+    {
+      "scene": "4",
+      "spp": "1",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.16768",
+      "median": "0.0218064",
+      "p95": "1.05986",
+      "edge_mae": "0.15735"
+    },
+    {
+      "scene": "4",
+      "spp": "1",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.143346",
+      "median": "0.0207971",
+      "p95": "0.748935",
+      "edge_mae": "0.130814"
+    },
+    {
+      "scene": "4",
+      "spp": "2",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.225894",
+      "median": "0.0129489",
+      "p95": "1.69603",
+      "edge_mae": "0.192385"
+    },
+    {
+      "scene": "4",
+      "spp": "2",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.150686",
+      "median": "0.0334677",
+      "p95": "1.01658",
+      "edge_mae": "0.149345"
+    },
+    {
+      "scene": "4",
+      "spp": "2",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.1157",
+      "median": "0.0300818",
+      "p95": "0.676024",
+      "edge_mae": "0.1198"
+    },
+    {
+      "scene": "4",
+      "spp": "2",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.147497",
+      "median": "0.034137",
+      "p95": "1.0189",
+      "edge_mae": "0.14569"
+    },
+    {
+      "scene": "4",
+      "spp": "2",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.109757",
+      "median": "0.0285707",
+      "p95": "0.665435",
+      "edge_mae": "0.114575"
+    },
+    {
+      "scene": "4",
+      "spp": "4",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.202002",
+      "median": "0.0188264",
+      "p95": "1.30104",
+      "edge_mae": "0.170175"
+    },
+    {
+      "scene": "4",
+      "spp": "4",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.125985",
+      "median": "0.0443703",
+      "p95": "0.803234",
+      "edge_mae": "0.1291"
+    },
+    {
+      "scene": "4",
+      "spp": "4",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.0891382",
+      "median": "0.0317896",
+      "p95": "0.534776",
+      "edge_mae": "0.0952619"
+    },
+    {
+      "scene": "4",
+      "spp": "4",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.1232",
+      "median": "0.0393008",
+      "p95": "0.801168",
+      "edge_mae": "0.126294"
+    },
+    {
+      "scene": "4",
+      "spp": "4",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.0821611",
+      "median": "0.0273343",
+      "p95": "0.51473",
+      "edge_mae": "0.0911658"
+    },
+    {
+      "scene": "5",
+      "spp": "1",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.276205",
+      "median": "0.0174906",
+      "p95": "1.51224",
+      "edge_mae": "0.223612"
+    },
+    {
+      "scene": "5",
+      "spp": "1",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.199038",
+      "median": "0.032034",
+      "p95": "1.11625",
+      "edge_mae": "0.168691"
+    },
+    {
+      "scene": "5",
+      "spp": "1",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.17186",
+      "median": "0.0351441",
+      "p95": "0.807384",
+      "edge_mae": "0.142175"
+    },
+    {
+      "scene": "5",
+      "spp": "1",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.197234",
+      "median": "0.031146",
+      "p95": "1.11853",
+      "edge_mae": "0.165893"
+    },
+    {
+      "scene": "5",
+      "spp": "1",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.169769",
+      "median": "0.0305968",
+      "p95": "0.79742",
+      "edge_mae": "0.139438"
+    },
+    {
+      "scene": "5",
+      "spp": "2",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.261875",
+      "median": "0.0219796",
+      "p95": "1.73674",
+      "edge_mae": "0.203039"
+    },
+    {
+      "scene": "5",
+      "spp": "2",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.179538",
+      "median": "0.0490362",
+      "p95": "1.05655",
+      "edge_mae": "0.154582"
+    },
+    {
+      "scene": "5",
+      "spp": "2",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.140278",
+      "median": "0.0439857",
+      "p95": "0.753934",
+      "edge_mae": "0.119516"
+    },
+    {
+      "scene": "5",
+      "spp": "2",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.176826",
+      "median": "0.0494558",
+      "p95": "1.05613",
+      "edge_mae": "0.1512"
+    },
+    {
+      "scene": "5",
+      "spp": "2",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.136118",
+      "median": "0.0386013",
+      "p95": "0.736648",
+      "edge_mae": "0.115702"
+    },
+    {
+      "scene": "5",
+      "spp": "4",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.234146",
+      "median": "0.0275377",
+      "p95": "1.36753",
+      "edge_mae": "0.174926"
+    },
+    {
+      "scene": "5",
+      "spp": "4",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.151651",
+      "median": "0.0565664",
+      "p95": "0.830185",
+      "edge_mae": "0.127361"
+    },
+    {
+      "scene": "5",
+      "spp": "4",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.106533",
+      "median": "0.0410493",
+      "p95": "0.598927",
+      "edge_mae": "0.0931274"
+    },
+    {
+      "scene": "5",
+      "spp": "4",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.148844",
+      "median": "0.046132",
+      "p95": "0.827261",
+      "edge_mae": "0.124302"
+    },
+    {
+      "scene": "5",
+      "spp": "4",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.100916",
+      "median": "0.0315862",
+      "p95": "0.585528",
+      "edge_mae": "0.0893412"
+    }
+  ],
+  "file": "pt.cnd",
+  "sha256": "81d0c5cd48c250b514c9f9650c9741a00035e905468bdf0357f9e20d70084a49"
+}

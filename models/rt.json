@@ -1,0 +1,226 @@
+{
+  "version": "0.1.0",
+  "qualification": "expérimental synthétique uniquement",
+  "runtime": "CyNNL 0.4.0",
+  "units": "m, rad, px, HDR RGB linéaire",
+  "features": [
+    "CoC signé / 8",
+    "L(base)",
+    "L(alternative)",
+    "L(premier plan)",
+    "contraste",
+    "couverture ou protection nette",
+    "norme UV lentille (0 en RT)",
+    "spp / 4 (0.25 en RT)"
+  ],
+  "L": "log1p(max(0,(R+G+B)/3))/4",
+  "weights": "FP32 little endian, matrices sortie × entrée puis biais, ReLU cachée, sigmoïdes en décodage",
+  "outputs": [
+    "poids du noyau alternatif",
+    "correction de couverture",
+    "confiance temporelle"
+  ],
+  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "source_sha256": {
+    "src/session.cpp": "78dd2ef05de044589d7e8e00985edb471336c86628102b64cda5826bb934a0a3",
+    "src/train.cpp": "8cce118d2f8ec7caffbb5b50e8a353d49c0b9926b5cce65f88992b40264caaab",
+    "shaders/CyNDOF.slang": "a61529f17c57ea2c6c2126543972ef3db06d3da4124cfba3edeb29f1a8eafd39"
+  },
+  "network_seed": 931,
+  "batch_seed": 902,
+  "batch_pixels": 96,
+  "train_scenes": [
+    0,
+    1,
+    2
+  ],
+  "validation_scenes": [
+    3
+  ],
+  "test_scenes": [
+    4,
+    5
+  ],
+  "data_seed": 711,
+  "frame_size": [
+    48,
+    48
+  ],
+  "roi": [
+    8,
+    8,
+    32,
+    32
+  ],
+  "coc_px": [
+    -7,
+    7
+  ],
+  "bounces": 1,
+  "exposure": 1,
+  "jitter_px": [
+    0,
+    0
+  ],
+  "trajectory": "shift_px = min(t,3) * (0.44 + 0.065 * scene) / z",
+  "aperture_by_scene_m": "0.122 + 0.012 * scene",
+  "reference_train_spp": 128,
+  "reference_test_spp": 512,
+  "training_cap_px": 7,
+  "training_aperture_m": [
+    0.122,
+    0.134,
+    0.146
+  ],
+  "shape": "circle",
+  "vertical_fov_rad": 1.05,
+  "focus_m": [
+    1,
+    1,
+    1,
+    1.55,
+    5,
+    5
+  ],
+  "limitations": "Deux plans, visibilité analytique, translation, pas de verre, pas de transport indirect. Mesures Vulkan absentes.",
+  "mode": "rt",
+  "spp": [
+    0
+  ],
+  "topology": [
+    8,
+    16,
+    16,
+    3
+  ],
+  "selected": {
+    "variant": "0",
+    "width": "16",
+    "steps": "180",
+    "validation_loss": "0.0622654"
+  },
+  "scores": [
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.221604",
+      "median": "1.58946e-07",
+      "p95": "0.6659",
+      "edge_mae": "0.213985"
+    },
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.0732545",
+      "median": "0.000952656",
+      "p95": "0.293801",
+      "edge_mae": "0.132091"
+    },
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.072875",
+      "median": "0.00121867",
+      "p95": "0.285555",
+      "edge_mae": "0.129802"
+    },
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "0",
+      "method": "rayxel_cpu",
+      "log_mae": "0.0900754",
+      "median": "0.000463456",
+      "p95": "0.396695",
+      "edge_mae": "0.140054"
+    },
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.0744206",
+      "median": "0.00185883",
+      "p95": "0.27686",
+      "edge_mae": "0.132331"
+    },
+    {
+      "scene": "4",
+      "spp": "0",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.074846",
+      "median": "0.00251175",
+      "p95": "0.271307",
+      "edge_mae": "0.130217"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "0",
+      "method": "input",
+      "log_mae": "0.277182",
+      "median": "0.0104991",
+      "p95": "0.784484",
+      "edge_mae": "0.23486"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "0",
+      "method": "analytic",
+      "log_mae": "0.101081",
+      "median": "0.00508821",
+      "p95": "0.457217",
+      "edge_mae": "0.158179"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "0",
+      "method": "neural",
+      "log_mae": "0.0996109",
+      "median": "0.00590861",
+      "p95": "0.445721",
+      "edge_mae": "0.154286"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "0",
+      "method": "rayxel_cpu",
+      "log_mae": "0.117826",
+      "median": "0.00574903",
+      "p95": "0.507769",
+      "edge_mae": "0.164272"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "1",
+      "method": "analytic",
+      "log_mae": "0.102163",
+      "median": "0.00550418",
+      "p95": "0.443874",
+      "edge_mae": "0.158363"
+    },
+    {
+      "scene": "5",
+      "spp": "0",
+      "temporal": "1",
+      "method": "neural",
+      "log_mae": "0.101561",
+      "median": "0.00622125",
+      "p95": "0.435374",
+      "edge_mae": "0.15454"
+    }
+  ],
+  "file": "rt.cnd",
+  "sha256": "0ed181ab860ad658d88bc24bf201118ef65858d214a2b47fde0ef708da34ea2e"
+}

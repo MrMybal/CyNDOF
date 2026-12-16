@@ -1,0 +1,12 @@
+preset=progressive
+pipeline=wavefront
+samples=1
+bounces=2
+dof=neural-pt
+focus=2.25
+f_stop=0.35
+dof_spp=1
+dof_cap=7
+dof_temporal=1
+dof_strict=1
+dof_debug=1

@@ -1,0 +1,865 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -69,6 +69,8 @@
+     set(CYNNL_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+     set(CYNNL_INSTALL OFF CACHE BOOL "" FORCE)
+     add_subdirectory(vendor/cynnl EXCLUDE_FROM_ALL)
++    set(CYNDOF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../_Cyngine/CyNDOF" CACHE PATH "CyNDOF sources")
++    add_subdirectory("${CYNDOF_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/cyndof" EXCLUDE_FROM_ALL)
+ 
+     set(CYNDL_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
+     set(CYNDL_EMBED_SPIRV ON CACHE BOOL "" FORCE)
+@@ -211,7 +213,7 @@
+ target_link_libraries(RayXelCore PUBLIC RayXel::RenderGraph CySokl::CySokl CySkalyr::CySkalyr)
+ if(RAYXEL_BUILD_CYNNL)
+     target_link_libraries(RayXelCore PRIVATE
+-        cynnl::vk cynrc::vk cynpg::vk cynvc::vk cyncc::vk cybssrdf::vk cybssrdf::bake
++        cyndof::core cynnl::vk cynrc::vk cynpg::vk cynvc::vk cyncc::vk cybssrdf::vk cybssrdf::bake
+         cynkp::vk cy3dgne::vk cynfi::vk cyndl::vk
+     )
+ endif()
+@@ -241,6 +243,7 @@
+     target_compile_definitions(RayXelCore PRIVATE RAYXEL_HAS_OIDN=1)
+ endif()
+ target_compile_definitions(RayXelCore PRIVATE
++    RAYXEL_CYNDOF_MODELS="${CYNDOF_DIR}/models/"
+     RAYXEL_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/models"
+ )
+ target_include_directories(RayXelCore PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+@@ -255,6 +258,7 @@
+ set(RAYXEL_SHADER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders")
+ set(RAYXEL_SHADER_OUT_DIR "${CMAKE_BINARY_DIR}/shaders")
+ set(RAYXEL_SLANG_INCLUDE_DIRS
++    "${CYNDOF_DIR}/shaders"
+     "${RAYXEL_SHADER_SRC_DIR}"
+     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/cynnl/shaders/public"
+     "${CMAKE_CURRENT_SOURCE_DIR}/vendor/cynrc/shaders/public"
+--- a/include/rayxel/scene/Camera.h
++++ b/include/rayxel/scene/Camera.h
+@@ -73,7 +73,7 @@
+ 
+ Mat4f invertMat4(const Mat4f& in) noexcept;
+ 
+-enum class DofMode : u32 { Off = 0, Physical = 1, Realtime = 2 };
++enum class DofMode : u32 { Off = 0, Physical = 1, Realtime = 2, NeuralRealtime = 3, NeuralPt = 4 };
+ 
+ // Physical camera descriptor (metres, right-handed by default).
+ struct CameraDesc {
+--- a/src/scene/Camera.cpp
++++ b/src/scene/Camera.cpp
+@@ -97,7 +97,7 @@
+     gpu.forwardAndFar = {fwd.x, fwd.y, fwd.z, std::max(cur.farClip, 1.0f)};
+     gpu.rightAndTanHalfX = {right.x, right.y, right.z, tanX};
+     gpu.upAndTanHalfY = {up.x, up.y, up.z, tanY};
+-    gpu.dofParams = {cur.dofMode == DofMode::Physical ? std::max(cur.apertureRadius, 0.0f) : 0.0f, std::max(cur.focusDistance, 0.01f),
++    gpu.dofParams = {(cur.dofMode == DofMode::Physical || cur.dofMode == DofMode::NeuralPt) ? std::max(cur.apertureRadius, 0.0f) : 0.0f, std::max(cur.focusDistance, 0.01f),
+                      std::max(cur.exposure, 1e-4f), 0.0f};
+     gpu.prevCameraDelta = {
+         static_cast<f32>(prev.position.x - cur.position.x),
+--- a/include/rayxel/c_api.h
++++ b/include/rayxel/c_api.h
+@@ -178,7 +178,7 @@
+                                    const float* colMajorMat4, uint32_t objectId,
+                                    RxHandle* outInstance);
+ RX_API RxStatus rxSceneAddLight(RxScene scene, const RxLightDesc* desc, RxHandle* outLight);
+-typedef enum RxDofMode { RX_DOF_OFF = 0, RX_DOF_PHYSICAL = 1, RX_DOF_REALTIME = 2 } RxDofMode;
++typedef enum RxDofMode { RX_DOF_OFF = 0, RX_DOF_PHYSICAL = 1, RX_DOF_REALTIME = 2, RX_DOF_NEURAL_REALTIME = 3, RX_DOF_NEURAL_PT = 4 } RxDofMode;
+ // Call after rxSceneSetCamera. Both distances are in metres.
+ RX_API RxStatus rxSceneSetDof(RxScene scene, RxDofMode mode, float apertureRadius, float focusDistance);
+ RX_API RxStatus rxSceneSetCamera(RxScene scene, const RxCameraDesc* desc);
+--- a/src/api/CApi.cpp
++++ b/src/api/CApi.cpp
+@@ -209,7 +209,7 @@
+ }
+ 
+ RxStatus rxSceneSetDof(RxScene scene, RxDofMode mode, float apertureRadius, float focusDistance) {
+-    if (!scene || !scene->scene || static_cast<unsigned>(mode) > RX_DOF_REALTIME ||
++    if (!scene || !scene->scene || static_cast<unsigned>(mode) > RX_DOF_NEURAL_PT ||
+         !std::isfinite(apertureRadius) || apertureRadius < 0 ||
+         !std::isfinite(focusDistance) || focusDistance < .01f) return RX_ERR_INVALID_ARG;
+     auto cam = scene->scene->camera();
+--- a/include/rayxel/render/RenderSession.h
++++ b/include/rayxel/render/RenderSession.h
+@@ -81,6 +81,10 @@
+     neural::NdlSettings ndl{};
+     u32 ndlScale = 2u; // CyNDL inference divisor per axis, 1, 2 or 4
+     bool gpuTiming = false;
++    bool dofTemporal = true, dofStrict = false, dofExport = false;
++    u32 dofDebug = 0, dofBlades = 0;
++    f32 dofCap = 7.f, dofRotation = 0;
++    std::string dofModel;
+     u32 ptCandidates = 1u; // fresh paths per primary sample, before temporal and spatial reuse
+     bool ptMis = false;    // sample finite emitters with both BSDF and light strategies
+     bool enableRestir = false;    // 1-SPP Realtime ReSTIR DI + GI (auto-enabled by RealtimePreview)
+@@ -111,6 +115,8 @@
+     u64 ndlUpdates = 0u;
+     u64 ndlFrames = 0u;
+     f64 lastStepMs = 0.0;
++    std::string dofStatus;
++    f64 gpuDofMs = 0;
+     f64 gpuStepMs = 0, gpuPathsMs = 0, gpuNdlMs = 0;
+     u32 width = 0u;
+     u32 height = 0u;
+@@ -159,6 +165,7 @@
+     [[nodiscard]] Status readInterpolatedRgba8(std::vector<u8>& outRgba8);
+     [[nodiscard]] Status readAovRgba32f(AovType aov, std::vector<f32>& outRgba32f);
+ 
++    [[nodiscard]] Status exportLens(std::string_view path);
+     // Built-in image export helpers (PPM 8-bit sRGB, Radiance HDR RGBE linear, Multi-layer OpenEXR + Cryptomatte)
+     [[nodiscard]] Status saveDisplayPpm(std::string_view filePath);
+     [[nodiscard]] Status saveCombinedHdr(std::string_view filePath);
+@@ -182,9 +189,18 @@
+         u32 height, halfRes, history, tone;
+         f32 tanY, invFocus, scale, exposure;
+         u64 interpolated;
++        u64 weights, samples, previous, current;
++        u32 hidden, spp, debug, motion;
++        f32 cap, rotation;
++        u32 blades, temporal;
+     };
+     void recordDof(rhi::CommandList& cmd, const DofPush& pc);
+     DofPush lastDof_{};
++    rhi::BufferHandle lensBuf_{}, weightsBuf_{}, dofHist_[2]{};
++    u64 lensBytes_ = 0;
++    u32 hidden_ = 0, exportedSpp_ = 0, exportedBounces_ = 0;
++    bool readable_ = false;
++    std::string modelKey_;
+     bool dofResolved_ = false;
+     bool dofInitialized_ = false;
+     scene::DofMode lastDofMode_ = scene::DofMode::Off;
+--- a/shaders/rayxel/wavefront/WavefrontCommon.slang
++++ b/shaders/rayxel/wavefront/WavefrontCommon.slang
+@@ -207,6 +207,11 @@
+ };
+ 
+ // Uniform parameter block passed by BDA pointer in push constants (336 bytes)
++public struct RxLensSample {
++    public float3 rgb; public float z;
++    public float2 subpixel, lens;
++    public uint index; public float weight;
++};
+ public struct WavefrontParams {
+     public GpuCamera* camera;
+     public GpuMesh* meshes;
+@@ -259,6 +264,8 @@
+     public uint64_t ndlPrevious, ndlCurrent;
+     public uint ndlResolvedIndex, ndlScreen;
+     public uint lensFrame, lensPad;
++    public RxLensSample* lensSamples;
++    public uint lensSpp, lensSlot;
+ };
+ 
+ // Host-side test volume for RayXel's two built-in scenes, in metres.
+--- a/shaders/rayxel/wavefront/WavefrontGenerate.slang
++++ b/shaders/rayxel/wavefront/WavefrontGenerate.slang
+@@ -74,6 +74,15 @@
+     if (cam.dofParams.x > 0 && (p.ndlRays == 0 || pathIdx < p.ndlCount)) {
+         uint lensFrame = p.ndlCount != 0 ? p.lensFrame : (replay || (p.flags & 1u) != 0u ? p.frameIndex : p.sampleIndex);
+         focusRay(cam, pix, lensFrame, rayOrigin, rayDir);
++        if(p.lensSamples != nullptr){
++            float3 offset=rayOrigin-cam.originAndNear.xyz;
++            RxLensSample s={};
++            s.lens=float2(dot(offset,cam.rightAndTanHalfX.xyz),dot(offset,cam.upAndTanHalfY.xyz))/cam.dofParams.x;
++            s.subpixel=jitter;
++            s.index=lensFrame;
++            s.z=dot(rayDir,cam.forwardAndFar.xyz);
++            p.lensSamples[pathIdx*p.lensSpp+p.lensSlot]=s;
++        }
+     }
+ 
+     if (replay) {
+--- a/shaders/rayxel/wavefront/WavefrontAccumulate.slang
++++ b/shaders/rayxel/wavefront/WavefrontAccumulate.slang
+@@ -92,6 +92,16 @@
+         }
+     }
+ 
++    if(p.lensSamples != nullptr){
++        uint i=pathIdx*p.lensSpp+p.lensSlot;
++        RxLensSample s=p.lensSamples[i];
++        s.rgb=sampleRad;
++        // The shifted origin is in the lens plane. Keep the primary direction
++        // cosine saved by Generate, even after the last bounce changed st.rayDir.
++        s.z=st.aovNormal.w>=p.camera.forwardAndFar.w?asfloat(0x7f800000u):s.z*st.aovNormal.w;
++        s.weight=1;
++        p.lensSamples[i]=s;
++    }
+     float luma = dot(sampleRad, float3(0.2126, 0.7152, 0.0722));
+     float4 prevVar = float4(0.0);
+     if (p.sampleIndex != 0u) prevVar = gStorageTextures[NonUniformResourceIndex(p.varianceIndex)][pix];
+--- a/shaders/rayxel/postprocess/DepthOfField.slang
++++ b/shaders/rayxel/postprocess/DepthOfField.slang
+@@ -8,6 +8,13 @@
+     uint height, halfRes, history, tone;
+     float tanY, invFocus, scale, exposure;
+     float4* interpolated;
++    float* weights;
++    uint64_t samples;
++    float4* previous;
++    float4* current;
++    uint hidden,spp,debug,motion;
++    float cap,rotation;
++    uint blades,temporal;
+ };
+ [[vk::push_constant]] ConstantBuffer<DofPush> pc;
+ 
+@@ -26,6 +33,9 @@
+     return gStorageTextures[NonUniformResourceIndex(pc.src)][pos].rgb;
+ }
+ 
++float3 ndColor(int2 p){return readColor(p);}
++float ndCoc(int2 p){return coc(p);}
++#include "CyNDOF.slang"
+ float3 gatherDof(int2 p, float3 center) {
+     int2 limit = int2(pc.width,pc.height) - 1;
+     float c = coc(p);
+@@ -80,7 +90,45 @@
+     if (tid.x >= pc.width || tid.y >= pc.height) return;
+     int2 p = int2(tid.xy);
+     float3 rgb = readColor(p);
+-    if (pc.history > 0) {
++    if(pc.weights!=nullptr){
++        float c=clamp(coc(p),-pc.cap,pc.cap);
++        uint index=tid.y*pc.width+tid.x;
++        NdSample* samples=(NdSample*)pc.samples;
++        if(pc.spp!=0)samples=samples+index*pc.spp;
++        NdOutput o=ndSpatial(p,int2(pc.width,pc.height)-1,c,pc.cap,pc.blades,pc.rotation,
++            pc.weights,pc.hidden,samples,pc.spp,pc.scale,pc.invFocus);
++        float history=0;
++        float4 normal=gStorageTextures[NonUniformResourceIndex(pc.depth)][p>>pc.halfRes];
++        if(pc.temporal!=0&&pc.previous!=nullptr){
++            float2 motion=gStorageTextures[NonUniformResourceIndex(pc.motion)][p>>pc.halfRes].xy;
++            int2 q=int2(floor(float2(p)+.5+motion*float2(pc.width,pc.height)));
++            if(all(q>=0)&&all(q<int2(pc.width,pc.height))&&all(isfinite(motion))){
++                uint j=2*(q.y*pc.width+q.x);
++                float4 old=pc.previous[j],guide=pc.previous[j+1];
++                float dc=abs(old.a-c),dl=abs(ndLog(old.rgb)-ndLog(o.color));
++                if(dot(normal.xyz,guide.xyz)>.9&&abs(normal.w-guide.w)<.03*normal.w&&
++                    c*old.a>=0&&dc<1&&dl<.16){
++                    history=.8*(1-dc)*(1-dl/.16)*o.confidence;
++                    float3 bound=.15*(1+abs(o.color));
++                    o.color=lerp(o.color,clamp(old.rgb,o.color-bound,o.color+bound),history);
++                }
++            }
++        }
++        if(pc.current!=nullptr){
++            pc.current[index*2]=float4(o.color,c);
++            pc.current[index*2+1]=normal;
++        }
++        float3 baseline=rgb;
++        if((pc.debug==1||pc.debug==6)&&pc.spp==0)baseline=gatherDof(p,rgb);
++        rgb=o.color;
++        if(pc.debug==1&&tid.x<pc.width/2)rgb=baseline;
++        if(pc.debug==2)rgb=float3(max(-c,0),0,max(c,0))/pc.cap;
++        if(pc.debug==3)rgb=float3(o.alpha,1-o.alpha,0);
++        if(pc.debug==4)rgb=float3(1-history,history,0);
++        if(pc.debug==5)rgb=float3(o.confidence);
++        if(pc.debug==6)rgb=abs(o.color-baseline)*8;
++        if(pc.debug==7)rgb=float3(pc.spp*.25);
++    }else if (pc.history > 0) {
+         // Integrate physical lens samples for single-frame pipelines only.
+         if (pc.history > 1) {
+             float3 prev = gStorageTextures[NonUniformResourceIndex(pc.dst)][p].rgb;
+--- a/src/render/RenderSession.cpp
++++ b/src/render/RenderSession.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include <algorithm>
+ #include <cyndl/core.hpp>
++#include <cyndof/train/data.hpp>
++#include <cstdio>
+ #include <cyndl/quality.hpp>
+ #include <cynkp/core/math.hpp>
+ #include <bit>
+@@ -226,12 +228,14 @@
+     u64 ndlPrevious, ndlCurrent;
+     u32 ndlResolvedIndex, ndlScreen;
+     u32 lensFrame, lensPad;
++    u64 lensSamples;
++    u32 lensSpp, lensSlot;
+ };
+ static_assert(offsetof(GpuWavefrontParams, ptReplay) == 248);
+ static_assert(offsetof(GpuWavefrontParams, ndlCount) == 300);
+ static_assert(offsetof(GpuWavefrontParams, ndlDirect) == 304);
+ static_assert(offsetof(GpuWavefrontParams, ndlPrevious) == 336);
+-static_assert(sizeof(GpuWavefrontParams) == 368, "WavefrontParams size mismatch");
++static_assert(sizeof(GpuWavefrontParams) == 384, "WavefrontParams size mismatch");
+ 
+ struct alignas(16) GpuPostAovParams {
+     u64 camera;
+@@ -651,6 +655,9 @@
+     killBuf(ndlBuffers_.direct); killBuf(ndlBuffers_.guide); killBuf(ndlBuffers_.probes);
+     killBuf(ndlBuffers_.reflections); killBuf(ndlBuffers_.reconstructed);
+     ndlProbesValid_ = false;
++    killBuf(lensBuf_); killBuf(weightsBuf_);
++    killBuf(dofHist_[0]); killBuf(dofHist_[1]);
++    lensBytes_=0; hidden_=exportedSpp_=0; modelKey_.clear();
+     killBuf(pathStatesBuf_);
+     killBuf(activeQueueBuf_);
+     killBuf(nextQueueBuf_);
+@@ -831,7 +838,7 @@
+ }
+ 
+ void RenderSession::recordDof(rhi::CommandList& cmd, const DofPush& pc) {
+-    static_assert(sizeof(DofPush) == 56);
++    static_assert(sizeof(DofPush) == 120);
+     cmd.bindComputePipeline(pipeDof_);
+     cmd.pushConstants(pc);
+     cmd.dispatch((pc.width + 7) / 8, (pc.height + 7) / 8, 1);
+@@ -918,8 +925,65 @@
+     }
+ 
+     const auto& camera = scene.camera();
+-    const bool physical = camera.dofMode == scene::DofMode::Physical && camera.apertureRadius > 0;
+-    const bool realtimeDof = camera.dofMode == scene::DofMode::Realtime && camera.apertureRadius > 0;
++    const bool requestRT=camera.dofMode==scene::DofMode::NeuralRealtime && camera.apertureRadius>0;
++    const bool requestPT=camera.dofMode==scene::DofMode::NeuralPt && camera.apertureRadius>0;
++    const bool physical = (camera.dofMode == scene::DofMode::Physical || requestPT) && camera.apertureRadius > 0;
++    const bool eligible = !useRestir && !ndl && !upscale && !settings.adaptiveThreshold &&
++        !settings.neural.enableNkp && !settings.neural.enableNfi && !settings.neural.enable3dgne &&
++        (settings.samplesPerStep==1 || settings.samplesPerStep==2 || settings.samplesPerStep==4);
++    if(settings.dofExport && (!eligible || !physical))
++        return Status::error(StatusCode::InvalidArgument,"Need native Wavefront, physical lens and 1/2/4 samples");
++    auto allocateDof=[&](rhi::BufferHandle& buf,u64 bytes,rhi::MemoryUsage memory)->Status{
++        if(bytes>512ull*1024*1024)return Status::error(StatusCode::InvalidArgument,"CyNDOF buffer limit");
++        rhi::BufferDesc d{};
++        d.usage=rhi::BufferUsage::Storage | rhi::BufferUsage::ShaderDeviceAddress | rhi::BufferUsage::TransferDst;
++        d.memory=memory;d.size=bytes;d.registerBindless=false;d.debugName="RayXel.CyNDOF";
++        auto b=device_.createBuffer(d);if(!b)return b.status();buf=b.value();return Status::ok();
++    };
++    bool neuralDof=false, modelChanged=false;
++    std::string dofStatus;
++    if(requestRT||requestPT){
++        if(!std::isfinite(settings.dofCap)||settings.dofCap<=0||settings.dofCap>24||
++           !std::isfinite(settings.dofRotation)||(settings.dofBlades&&(settings.dofBlades<3||settings.dofBlades>32))
++           ||settings.dofDebug>7)return Status::error(StatusCode::InvalidArgument,"Invalid DOF settings");
++        auto path=settings.dofModel.empty()?std::string(RAYXEL_CYNDOF_MODELS)+(requestPT?"pt.cnd":"rt.cnd"):settings.dofModel;
++        auto key=(requestPT?"pt:":"rt:")+path;
++        if(requestPT&&!eligible)dofStatus="Physical fallback: no independent Wavefront samples";
++        else {
++            if(modelKey_!=key){
++                modelChanged=true;modelKey_=key;hidden_=0;
++                try{
++                    auto net=cyndof::loadModel(path,requestPT?cyndof::Mode::Sampled:cyndof::Mode::Realtime);
++                    auto& data=net.mlpMasterParams();
++                    if(!weightsBuf_.valid()){
++                        if(auto st=allocateDof(weightsBuf_,8192,rhi::MemoryUsage::CpuToGpu);!st){modelKey_.clear();return st;}
++                    }
++                    if(auto st=device_.uploadBuffer(weightsBuf_,data.data(),data.size()*sizeof(float));!st){modelKey_.clear();return st;}
++                    hidden_=net.config().mlp.hiddenWidth;
++                }catch(const std::exception& e){std::fprintf(stderr,"[CyNDOF] %s: %s\n",path.c_str(),e.what());}
++            }
++            neuralDof=hidden_!=0;
++            dofStatus=neuralDof?"experimental "+key:(requestPT?"Physical fallback: invalid model":"Realtime fallback: invalid model");
++        }
++        if(!neuralDof&&settings.dofStrict)return Status::error(StatusCode::InvalidArgument,dofStatus);
++    }
++    if(!dofStatus.empty()&&stats_.dofStatus!=dofStatus)std::fprintf(stderr,"[CyNDOF] %s\n",dofStatus.c_str());
++    stats_.dofStatus=dofStatus;
++    const bool sampleDof=neuralDof&&requestPT;
++    const bool capture=sampleDof||settings.dofExport;
++    exportedSpp_=0;
++    if(capture){
++        const u64 bytes=u64(settings.width)*settings.height*settings.samplesPerStep*sizeof(cyndof::LensSample);
++        if(!lensBuf_.valid()||lensBytes_!=bytes||readable_!=settings.dofExport){
++            if(lensBuf_.valid()){device_.destroyBuffer(lensBuf_);lensBuf_={};}
++            lensBytes_=bytes;readable_=settings.dofExport;
++            if(auto st=allocateDof(lensBuf_,bytes,readable_?rhi::MemoryUsage::GpuToCpu:rhi::MemoryUsage::GpuOnly);!st)return st;
++        }
++    }
++    if(neuralDof&&settings.dofTemporal)for(auto& buf:dofHist_)if(!buf.valid()){
++        if(auto st=allocateDof(buf,u64(settings.width)*settings.height*32,rhi::MemoryUsage::GpuOnly);!st)return st;
++    }
++    const bool realtimeDof = requestRT || (camera.dofMode == scene::DofMode::Realtime && camera.apertureRadius > 0);
+     const bool lensChanged = camera.dofMode != lastDofMode_ || camera.focusDistance != lastFocus_ ||
+                              camera.apertureRadius != lastAperture_;
+     bool sceneChanged = false;
+@@ -1008,7 +1072,7 @@
+     // Wavefront integrates the lens in its own accumulator. Single-frame paths
+     // use an independent display history, leaving the radiance and guide AOVs intact.
+     const bool integrateLens = physical && !stabilize && (ndl || useRestir || upscale);
+-    const bool resolveDof = realtimeDof || integrateLens;
++    const bool resolveDof = realtimeDof || integrateLens || sampleDof;
+     DofPush dof{};
+     if (resolveDof) {
+         if (!pipeDof_.valid()) {
+@@ -1037,6 +1101,20 @@
+         dof.scale = camera.apertureRadius * float(settings.height) / (2.f * dof.tanY);
+         dof.tone = static_cast<u32>(settings.toneMap);
+         dof.exposure = settings.exposure * camera.exposure;
++        if(neuralDof){
++            dof.weights=device_.getBufferDeviceAddress(weightsBuf_);dof.hidden=hidden_;
++            dof.cap=settings.dofCap;dof.debug=settings.dofDebug;
++            dof.blades=requestPT?0:settings.dofBlades;dof.rotation=settings.dofRotation;
++            if(sampleDof){dof.samples=device_.getBufferDeviceAddress(lensBuf_);dof.spp=samplesPerStep;}
++            if(settings.dofTemporal){
++                dof.current=device_.getBufferDeviceAddress(dofHist_[stats_.frameIndex%2]);
++                if(!resetHistory&&!modelChanged&&lastDof_.current&&lastDof_.tanY==dof.tanY&&
++                    lastDof_.cap==dof.cap&&lastDof_.blades==dof.blades&&lastDof_.rotation==dof.rotation&&
++                    !screenChanged&&postMask==lastPostMask_&&lastDof_.spp==dof.spp){
++                    dof.previous=lastDof_.current;dof.temporal=1;
++                }
++            }
++        }
+         if (integrateLens) {
+             const bool restart = !dofResolved_ || resetHistory || sceneChanged || sb.hasMotion ||
+                 lastSceneVersion_ != sb.sceneVersion || resetNdlHistory || screenChanged ||
+@@ -1045,7 +1123,7 @@
+         }
+     }
+     if (resetHistory) restirHistoryValid_ = false;
+-    if (resetHistory || sceneChanged || lastSceneVersion_ != sb.sceneVersion || useRestir || upscale || ndl)
++    if (capture || resetHistory || sceneChanged || lastSceneVersion_ != sb.sceneVersion || useRestir || upscale || ndl)
+         stats_.accumulatedSamples = 0u;
+     hasInterpolatedFrame_ = false;
+     forceReset_ = true; // Retry failed submissions with fresh histories.
+@@ -1210,6 +1288,10 @@
+             }
+             p.frameIndex = ndl ? ndlFrame : stats_.frameIndex;
+             p.lensFrame = stats_.frameIndex;
++            if(capture){
++                p.lensSamples=device_.getBufferDeviceAddress(lensBuf_);
++                p.lensSpp=samplesPerStep;p.lensSlot=s;
++            }
+             p.bounceIndex = parity;
+             p.fireflyClamp = settings.fireflyClamp;
+             p.indirectClamp = settings.indirectClamp;
+@@ -1375,11 +1457,11 @@
+     const u32 gy8 = (traceHeight_ + 7u) / 8u;
+     if (settings.gpuTiming) {
+         if (!timingPool_.valid()) {
+-            auto pool = device_.createTimestampQueryPool(6);
++            auto pool = device_.createTimestampQueryPool(8);
+             if (!pool) return pool.status();
+             timingPool_ = pool.takeValue();
+         }
+-        cmd->resetQueryPool(timingPool_, 0, 6);
++        cmd->resetQueryPool(timingPool_, 0, 8);
+     }
+     auto stamp = [&](u32 id) {
+         if (settings.gpuTiming) cmd->writeTimestamp(timingPool_, rhi::PipelineStage::AllCommands, id);
+@@ -1605,18 +1687,22 @@
+         ToneMapPushConstants tpc{};
+         tpc.accumHdrIndex = (hasPost || ndlProcessed) ? tiRecon.value().bindlessStorageIndex
+                                                             : tiHdr.value().bindlessStorageIndex;
++        stamp(6);
+         if (resolveDof) {
++            dof.motion=tiMot.value().bindlessStorageIndex;
+             dof.src = tpc.accumHdrIndex;
+             dof.depth = tiNrm.value().bindlessStorageIndex;
+             recordDof(*cmd, dof);
+             tpc.accumHdrIndex = dof.dst;
+             if (realtimeDof && settings.neural.enableNfi && !resetPostHist && settings.displayAov == AovType::Combined) {
+                 auto mid = dof;
++                mid.previous=mid.current=0;mid.temporal=0;
+                 mid.interpolated = neuralHub_->postProcessAddresses().interpolatedHdr;
+                 mid.dst = tiInterp.value().bindlessStorageIndex;
+                 if (mid.interpolated) recordDof(*cmd, mid);
+             }
+         }
++        stamp(7);
+         tpc.aovAlbedoIndex = tiAlb.value().bindlessStorageIndex;
+         tpc.aovNormalIndex = tiNrm.value().bindlessStorageIndex;
+         tpc.aovEmissionIndex = tiEm.value().bindlessStorageIndex;
+@@ -1654,16 +1740,19 @@
+     lastNdlScale_ = settings.ndlScale;
+     lastNdlFrozen_ = n.freezeWeights;
+     ndlProbesValid_ = reuseProbes || probePaths != 0u;
+-    stats_.gpuStepMs = stats_.gpuPathsMs = stats_.gpuNdlMs = 0;
++    if(settings.dofExport&&!resolveDof)dof.tanY=std::tan(camera.verticalFovDeg*.00872664626f);
++    if(settings.dofExport){exportedSpp_=samplesPerStep;exportedBounces_=maxBounces;}
++    stats_.gpuDofMs = stats_.gpuStepMs = stats_.gpuPathsMs = stats_.gpuNdlMs = 0;
+     if (settings.gpuTiming) {
+-        auto result = device_.resolveTimestampQueries(timingPool_, 0, 6);
++        auto result = device_.resolveTimestampQueries(timingPool_, 0, 8);
+         if (!result) return result.status();
+         const auto& t = result.value();
+         const auto period = device_.capabilities().timestampPeriodNs * 1.e-6;
+-        if (t.size() != 6 || std::find(t.begin(), t.end(), rhi::kUnavailableTimestamp) != t.end())
++        if (t.size() != 8 || std::find(t.begin(), t.end(), rhi::kUnavailableTimestamp) != t.end())
+             return Status::error(StatusCode::InternalError, "Missing GPU timestamp");
+         stats_.gpuStepMs = (t[5]-t[0])*period;
+         stats_.gpuPathsMs = (t[2]-t[1])*period;
++        if(resolveDof)stats_.gpuDofMs=(t[7]-t[6])*period;
+         stats_.gpuNdlMs = (t[4]-t[3])*period;
+     }
+     device_.collectGarbage();
+@@ -1712,6 +1801,21 @@
+     return Status::ok();
+ }
+ 
++Status RenderSession::exportLens(std::string_view path) {
++    if(!exportedSpp_||!readable_||!lensBuf_.valid())return Status::error(StatusCode::InvalidArgument,"Lens capture not enabled");
++    cyndof::Capture a;
++    a.frame={stats_.width,stats_.height,0,stats_.frameIndex-1};a.spp=exportedSpp_;a.bounces=exportedBounces_;
++    a.lens={lastFocus_,lastAperture_,2*std::atan(lastDof_.tanY),lastDof_.cap>0?lastDof_.cap:7.f};
++    a.samples.resize(lensBytes_/sizeof(cyndof::LensSample));
++    if(auto st=device_.readBuffer(lensBuf_,a.samples.data(),lensBytes_);!st)return st;
++    std::vector<f32> rgba;
++    if(auto st=readRawAov(AovType::RawCombined,rgba);!st)return st;
++    for(size_t i=0;i<rgba.size();i+=4)a.raw.push_back({rgba[i],rgba[i+1],rgba[i+2]});
++    try{cyndof::writeCapture(std::string(path),a);}
++    catch(const std::exception& e){return Status::error(StatusCode::IoError,e.what());}
++    return Status::ok();
++}
++
+ Status RenderSession::publishOidn(const std::vector<f32>& rgba) {
+     rhi::TextureMipUpload mip{};
+     mip.data = {reinterpret_cast<const u8*>(rgba.data()), rgba.size() * sizeof(f32)};
+@@ -1731,6 +1835,7 @@
+     tpc.accumHdrIndex = src.value().bindlessStorageIndex;
+     if (dofResolved_) {
+         auto dof = lastDof_;
++        dof.current=dof.previous=0;dof.temporal=0;
+         dof.src = tpc.accumHdrIndex;
+         if (dof.history) dof.history = 1;
+         recordDof(*cmd, dof);
+--- a/include/rayxel/render/RenderMode.h
++++ b/include/rayxel/render/RenderMode.h
+@@ -15,6 +15,10 @@
+     std::string name = "progressive";
+     RenderSettings settings{};
+     u32 samples = 64;
++    u32 dof = 0;
++    bool focusOverride=false, apertureOverride=false;
++    float focus = 2.25f, fStop = .7f;
++    Status setDofOption(std::string_view key,std::string_view value);
+     bool finalFrame = false;
+     bool oidn = false;
+     bool oidnFast = false;
+--- a/src/render/RenderMode.cpp
++++ b/src/render/RenderMode.cpp
+@@ -139,7 +139,27 @@
+     return Status::ok();
+ }
+ 
++Status RenderMode::setDofOption(std::string_view key,std::string_view v) {
++    auto& s=settings;
++    if(key=="focus")focusOverride=true;
++    if(key=="f_stop")apertureOverride=true;
++    if(key=="dof"){
++        constexpr std::string_view names[]={"off","physical","realtime","neural-realtime","neural-pt"};
++        for(u32 i=0;i<5;i++)if(v==names[i]){dof=i;return Status::ok();}
++    }else if(key=="dof_temporal"&&(v=="0"||v=="1")){s.dofTemporal=v=="1";return Status::ok();}
++    else if(key=="dof_strict"&&(v=="0"||v=="1")){s.dofStrict=v=="1";return Status::ok();}
++    else if(key=="dof_model"&&!v.empty()&&v.find_first_of("\r\n#")==v.npos){s.dofModel=v;return Status::ok();}
++    else if((key=="dof_debug"&&number(v,s.dofDebug)&&s.dofDebug<=7)||
++            (key=="dof_cap"&&number(v,s.dofCap)&&s.dofCap>0&&s.dofCap<=24)||
++            (key=="dof_blades"&&number(v,s.dofBlades)&&(s.dofBlades==0||(s.dofBlades>=3&&s.dofBlades<=32)))||
++            (key=="dof_rotation"&&number(v,s.dofRotation)&&std::isfinite(s.dofRotation))||
++            (key=="focus"&&number(v,focus)&&std::isfinite(focus)&&focus>=.01f)||
++            (key=="f_stop"&&number(v,fStop)&&std::isfinite(fStop)&&fStop>=.01f))return Status::ok();
++    return invalid("Invalid DOF option "+std::string(key));
++}
++
+ Status RenderMode::validate() const {
++    if(dof>4)return invalid("DOF mode");
+     const auto& s = settings;
+     const auto& n = s.neural;
+     if (!samples || !s.maxBounces || s.maxBounces > 32 || !std::isfinite(s.indirectClamp) || s.indirectClamp < 0)
+@@ -205,6 +225,10 @@
+     }
+     for (const auto& [key,v] : fields) {
+         if (key == "preset" || key == "pipeline" || key == "nrc_bounce") continue;
++        if (key=="dof"||key.starts_with("dof_")||key=="focus"||key=="f_stop"){
++            if(auto st=mode.setDofOption(key,v);!st)return st;
++            continue;
++        }
+         if (key == "bounces" && number(v, s.maxBounces)) continue;
+         if (key == "samples" && number(v, mode.samples)) continue;
+         if (key.starts_with("ndl_")) {
+@@ -270,6 +294,14 @@
+             file << "\nndl_grid=" << int(ndl.grid) << "\nndl_gtao=" << int(ndl.gtao)
+                  << "\nndl_ssgi=" << int(ndl.ssgi);
+     }
++    if(dof){
++        constexpr const char* names[]={"off","physical","realtime","neural-realtime","neural-pt"};
++        file<<"\ndof="<<names[dof]<<"\nfocus="<<focus<<"\nf_stop="<<fStop
++            <<"\ndof_cap="<<settings.dofCap<<"\ndof_temporal="<<settings.dofTemporal
++            <<"\ndof_strict="<<settings.dofStrict<<"\ndof_debug="<<settings.dofDebug
++            <<"\ndof_blades="<<settings.dofBlades<<"\ndof_rotation="<<settings.dofRotation;
++        if(!settings.dofModel.empty())file<<"\ndof_model="<<settings.dofModel;
++    }
+     if (settings.enableRestirPt)
+         file << "\npt_candidates=" << settings.ptCandidates << "\npt_mis=" << settings.ptMis;
+     if (n.nrcCacheBounce != 1u) file << "\nnrc_bounce=" << n.nrcCacheBounce;
+--- a/apps/rayxel_cli/main.cpp
++++ b/apps/rayxel_cli/main.cpp
+@@ -61,8 +61,7 @@
+     bool restirPt = preset.enableRestirPt;
+     rayxel::f32 adaptiveThreshold = 0.0f;
+     rayxel::render::AovType displayAov = rayxel::render::AovType::Combined;
+-    std::string dof = "off";
+-    float focus = 2.25f, fStop = .7f;
++    std::string exportDof;
+     std::string sceneName = "cornell";
+     std::string outPpm = "cornell_box.ppm";
+     std::string outHdr = "cornell_box.hdr";
+@@ -81,7 +80,9 @@
+         if (arg == "--help") {
+             std::puts("rayxel_cli [--scene cornell|showcase] [--width W --height H --spp N --bounces N]\n"
+                       "  [--preset realtime|realtime-pt|progressive|neural|balanced|quality|cyndl | --mod file.rxmod]\n"
+-                      "  [--dof off|physical|realtime --focus METRES --f-stop F] (24 mm sensor height)\n"
++                      "  [--dof off|physical|realtime|neural-realtime|neural-pt --focus METRES --f-stop F] (24 mm sensor height)\n"
++                      "  [--dof-debug 0..7 --dof-strict 0|1 --dof-temporal 0|1 --dof-model PATH --dof-cap PX]\n"
++                      "  [--dof-export FILE --dof-blades 0|3..32 --dof-rotation RAD]\n"
+                       "  [--quality] Native offline path tracing, 512 spp, 12 bounces, final OIDN\n"
+                       "  [--nrc --npg --nvc --ncc --bssrdf | --neural] --neural selects all five transport modules for Wavefront or ReSTIR PT\n"
+                       "  [--preset cyndl --frames N --ndl-scale 1|2|4 --ndl-model lite|balanced|ultra]\n"
+@@ -152,9 +153,11 @@
+         else if (arg == "--adaptive") adaptiveThreshold = std::strtof(nextVal(), nullptr);
+         else if (arg == "--aov") displayAov = static_cast<rayxel::render::AovType>(std::strtoul(nextVal(), nullptr, 10));
+         else if (arg == "--neural") { enableNrc = enableNpg = enableNvc = enableNcc = enableBssrdf = true; }
+-        else if (arg == "--dof") dof = nextVal();
+-        else if (arg == "--focus") focus = std::strtof(nextVal(), nullptr);
+-        else if (arg == "--f-stop") fStop = std::strtof(nextVal(), nullptr);
++        else if(arg=="--dof-export")exportDof=nextVal();
++        else if(arg=="--dof"||arg=="--focus"||arg=="--f-stop"||arg.starts_with("--dof-")){
++            auto key=arg.substr(2);std::replace(key.begin(),key.end(),'-','_');
++            if(auto st=mode.setDofOption(key,nextVal());!st){std::fprintf(stderr,"%s\n",st.message.c_str());return 1;}
++        }
+         else if (arg == "--scene") sceneName = nextVal();
+         else if (arg == "--out") outPpm = nextVal();
+         else if (arg == "--hdr") outHdr = nextVal();
+@@ -203,10 +206,15 @@
+         std::fprintf(stderr, "--clamp-indirect requires Wavefront or ReSTIR PT.\n");
+         return 1;
+     }
+-    if ((dof != "off" && dof != "physical" && dof != "realtime") ||
+-        !std::isfinite(focus) || focus < .01f || !std::isfinite(fStop) || fStop < .01f) {
+-        std::fprintf(stderr, "Expected --dof off|physical|realtime, --focus and --f-stop >= 0.01\n");
+-        return 1;
++    if(mode.dof==4||!exportDof.empty()){
++        if(!exportDof.empty()&&mode.dof!=4&&mode.dof!=1){std::fprintf(stderr,"Export needs a physical lens\n");return 1;}
++        if(!ndl&&!enableRestir&&(enableNkp||enableNfi||enable3dgne||oidn||adaptiveThreshold>0||
++            (totalSpp!=1&&totalSpp!=2&&totalSpp!=4))){
++            std::fprintf(stderr,"Use native Wavefront, 1/2/4 spp without adaptive sampling or denoising\n");return 1;
++        }
++        if((ndl||enableRestir)&&(mode.settings.dofStrict||!exportDof.empty())){
++            std::fprintf(stderr,"No complete lens samples for this pipeline\n");return 1;
++        }
+     }
+     if (!width || !height || !maxBounces || maxBounces > 32 || !totalSpp || (sceneName != "cornell" && sceneName != "showcase") ||
+         (adaptiveThreshold > 0 && (upscale || enableRestir))) {
+@@ -273,11 +281,11 @@
+         return 1;
+     }
+ 
+-    if (dof != "off") {
++    if (mode.dof) {
+         auto camera = scene.camera();
+-        camera.dofMode = dof == "physical" ? rayxel::scene::DofMode::Physical : rayxel::scene::DofMode::Realtime;
+-        camera.apertureRadius = .006f / (fStop * std::tan(camera.verticalFovDeg * .00872664626f));
+-        camera.focusDistance = focus;
++        camera.dofMode = static_cast<rayxel::scene::DofMode>(mode.dof);
++        camera.apertureRadius = .006f / (mode.fStop * std::tan(camera.verticalFovDeg * .00872664626f));
++        camera.focusDistance = mode.focus;
+         scene.setCamera(camera);
+     }
+     rayxel::render::RenderSession session(*device);
+@@ -292,6 +300,7 @@
+ 
+     auto rs = preset;
+     rs.gpuTiming = gpuTiming;
++    rs.dofExport=!exportDof.empty();
+     if (selected) std::printf("[RayXel CLI] Mode %s\n", mode.name.c_str());
+     rs.width = width;
+     rs.height = height;
+@@ -351,12 +360,13 @@
+         rayxel::u32 remaining = totalSpp;
+         double totalMs = 0.0, firstMs = 0.0;
+         rayxel::u32 steps = 0, interpolated = 0;
+-        std::vector<double> gpu[3];
++        std::vector<double> gpu[4];
+         auto recordStep = [&]() {
+-            if (gpuTiming && (steps || totalSpp == 1)) {
++            if (gpuTiming && (steps || totalSpp == 1 || mode.dof>=3)) {
+                 gpu[0].push_back(session.stats().gpuStepMs);
+                 gpu[1].push_back(session.stats().gpuPathsMs);
+                 gpu[2].push_back(session.stats().gpuNdlMs);
++                gpu[3].push_back(session.stats().gpuDofMs);
+             }
+             if (steps++ == 0) firstMs = session.stats().lastStepMs;
+             totalMs += session.stats().lastStepMs;
+@@ -375,7 +385,7 @@
+             }
+         } else {
+             while (remaining > 0u) {
+-                rs.samplesPerStep = gpuTiming ? 1u : std::min(remaining, 8u);
++                rs.samplesPerStep = gpuTiming && mode.dof!=4 && !rs.dofExport ? 1u : std::min(remaining, 8u);
+                 if (auto st = session.renderStep(scene, rs); !st) {
+                     std::fprintf(stderr, "renderStep failed: %s\n", st.message.c_str());
+                     return 1;
+@@ -434,7 +444,7 @@
+         if (!gpu[0].empty()) {
+             std::printf("[GPU] n=%zu neuralMiB=%.2f", gpu[0].size(), double(neuralHub.info().allocatedDeviceBytes)/1048576.);
+             int j = 0;
+-            for (auto label : {"step", "paths", "ndl"}) {
++            for (auto label : {"step", "paths", "ndl", "dof"}) {
+                 auto& times = gpu[j++];
+                 std::sort(times.begin(), times.end());
+                 std::printf(" %s_ms_p50_p95=%.4f,%.4f", label, times[(times.size()-1)/2], times[(95*times.size()-1)/100]);
+@@ -459,6 +469,9 @@
+         }
+         if (indirectClamp > 0) std::printf("[RayXel CLI] Indirect clamp %.3f\n", indirectClamp);
+     }
++    if(!exportDof.empty()){
++        if(auto st=session.exportLens(exportDof);!st){std::fprintf(stderr,"%s\n",st.message.c_str());return 1;}
++    }
+     if (!outPng.empty()) {
+         if (!rayxel::app::saveDisplayPng(session, width, height, outPng)) {
+             std::fprintf(stderr, "PNG export failed: %s\n", outPng.c_str());
+--- a/apps/rayxel_sandbox/main.cpp
++++ b/apps/rayxel_sandbox/main.cpp
+@@ -53,7 +53,7 @@
+     float distance = 3.35f;
+ 
+     rayxel::scene::CameraDesc toCamera(rayxel::Extent2D output, rayxel::u32 dof,
+-                                      rayxel::u32 focus, rayxel::u32 aperture) const noexcept {
++                                      rayxel::u32 focus, rayxel::u32 aperture, const RenderMode& options) const noexcept {
+         rayxel::scene::CameraDesc c{};
+         const float cp = std::cos(pitch);
+         const float sp = std::sin(pitch);
+@@ -82,7 +82,8 @@
+                 c.focusDistance=std::max(.01f,rayxel::scene::dot(mark-eye,{-cp*sy,-sp,-cp*cy}));
+             } else c.focusDistance=focus ? focusMeters[focus] : distance;
+             const float lens=shot.lensMm>0 ? shot.lensMm : 12.f/std::tan(c.verticalFovDeg*.00872664626f);
+-            c.apertureRadius=.0005f*lens/fStops[aperture];
++            c.apertureRadius=.0005f*lens/(options.apertureOverride?options.fStop:fStops[aperture]);
++            if(options.focusOverride)c.focusDistance=options.focus;
+         }
+         c.exposure = 1.0f;
+         return c;
+@@ -330,6 +331,13 @@
+     AppendMenuW(s.dofMenu, MF_STRING, DofBase, L"D\u00e9sactiv\u00e9e");
+     AppendMenuW(s.dofMenu, MF_STRING, DofBase+1, L"Physical DOF");
+     AppendMenuW(s.dofMenu, MF_STRING, DofBase+2, L"Realtime DOF");
++    AppendMenuW(s.dofMenu, MF_STRING, DofBase+3, L"Neural Realtime");
++    AppendMenuW(s.dofMenu, MF_STRING, DofBase+4, L"Neural Path Tracing");
++    AppendMenuW(s.dofMenu, MF_STRING, 22060, L"Temporel CyNDOF");
++    auto diagnostics=CreatePopupMenu();
++    AppendMenuW(s.dofMenu, MF_POPUP,reinterpret_cast<UINT_PTR>(diagnostics),L"Diagnostic CyNDOF");
++    constexpr const wchar_t* labels[]={L"Image",L"A/B",L"CoC",L"Couverture",L"Historique",L"Confiance",L"Diff x8",L"Samples"};
++    for(UINT i=0;i<8;i++)AppendMenuW(diagnostics,MF_STRING,22061+i,labels[i]);
+     AppendMenuW(s.dofMenu, MF_SEPARATOR, 0, nullptr);
+     AppendMenuW(s.dofMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(s.focusMenu), L"Mise au point");
+     AppendMenuW(s.dofMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(s.apertureMenu), L"Ouverture");
+@@ -381,7 +389,9 @@
+ 
+ void checkMenu(const SandboxState& s) {
+     CheckMenuRadioItem(s.sceneMenu, SceneBase, SceneBase+shotCount-1, SceneBase+s.selected, MF_BYCOMMAND);
+-    CheckMenuRadioItem(s.dofMenu, DofBase, DofBase+2, DofBase+s.dof, MF_BYCOMMAND);
++    CheckMenuItem(s.dofMenu,22060,s.mode.settings.dofTemporal?MF_CHECKED:MF_UNCHECKED);
++    CheckMenuRadioItem(s.dofMenu,22061,22068,22061+s.mode.settings.dofDebug,MF_BYCOMMAND);
++    CheckMenuRadioItem(s.dofMenu, DofBase, DofBase+4, DofBase+s.dof, MF_BYCOMMAND);
+     CheckMenuRadioItem(s.focusMenu, FocusBase, FocusBase+backMark, FocusBase+s.focus, MF_BYCOMMAND);
+     CheckMenuRadioItem(s.apertureMenu, ApertureBase, ApertureBase+std::size(fStops)-1, ApertureBase+s.aperture, MF_BYCOMMAND);
+     CheckMenuRadioItem(s.resolutionMenu, ResolutionBase, ResolutionBase + std::size(resolutions) - 1,
+@@ -505,6 +515,7 @@
+     s.requestResetNdl = s.captureNdl = false;
+     s.lastNdl = {};
+     s.mode = std::move(next);
++    if(!modified)s.dof=s.mode.dof;
+     s.modified = modified;
+     s.requestReset = true;
+ }
+@@ -536,10 +547,16 @@
+         s.meter.reset();
+         s.captureNdl = false;
+         s.lastNdl = {};
++    } else if(command>=22060&&command<=22068){
++        if(command==22060)s.mode.settings.dofTemporal=!s.mode.settings.dofTemporal;
++        else s.mode.settings.dofDebug=command-22061;
++        s.requestReset=true;
+     } else if (command>=DofBase && command<ApertureBase+std::size(fStops)) {
+-        if (command<=DofBase+2) s.dof = command-DofBase;
++        if (command<=DofBase+4) s.mode.dof=s.dof = command-DofBase;
+         else if (command>=ApertureBase) s.aperture = command-ApertureBase;
+         else if (command>=FocusBase && command<=FocusBase+backMark) s.focus = command-FocusBase;
++        if(command>=ApertureBase)s.mode.fStop=fStops[s.aperture],s.mode.apertureOverride=false;
++        else if(command>=FocusBase)s.mode.focus=s.focus>0&&s.focus<frontMark?focusMeters[s.focus]:float(s.orbit.distance),s.mode.focusOverride=false;
+         s.requestReset = true;
+         s.meter.reset();
+     } else if (command == NdlDefault) {
+@@ -855,6 +872,7 @@
+     bool headless = false;
+     bool presentTest = false, sceneTest=false;
+     rayxel::u32 selected=0, dofMode=0;
++    std::vector<std::pair<std::string,std::string>> lensOptions;
+     bool live = false, split = false, fastNkp = false, fastOidn = false;
+     bool validation = true, explicitMode = false, explicitFrames = false;
+     bool benchmark = false;
+@@ -877,12 +895,9 @@
+             while (selected<shotCount && name!=shots[selected].key) ++selected;
+             if (selected==shotCount) { std::fprintf(stderr,"Unknown scene. See --help.\n"); return 1; }
+         }
+-        else if (arg == "--dof") {
+-            std::string name=nextVal();
+-            if (name=="off") dofMode=0;
+-            else if (name=="physical") dofMode=1;
+-            else if (name=="realtime") dofMode=2;
+-            else { std::fprintf(stderr,"Expected --dof off|physical|realtime\n"); return 1; }
++        else if(arg=="--dof"||arg=="--focus"||arg=="--f-stop"||arg.starts_with("--dof-")){
++            auto key=arg.substr(2);std::replace(key.begin(),key.end(),'-','_');
++            lensOptions.emplace_back(key,nextVal());
+         }
+         else if (arg == "--live") live = true;
+         else if (arg.starts_with("--ndl-")) ndlOptions.emplace_back(arg.substr(6), nextVal());
+@@ -925,7 +940,7 @@
+         else if (arg == "--shaders") shaderDir = nextVal();
+         else if (arg == "--help") {
+             std::puts("rayxel_sandbox [--preset realtime|realtime-pt|progressive|neural|balanced|quality|cyndl | --mod file.rxmod]\n"
+-                      "  [--scene showcase|cornell|jade|ambre|porcelaine|orbites|focus] [--dof off|physical|realtime]\n"
++                      "  [--scene showcase|cornell|jade|ambre|porcelaine|orbites|focus] [--dof off|physical|realtime|neural-realtime|neural-pt] [--dof-debug 0..7 --dof-temporal 0|1]\n"
+                       "  [--live] [--split] [--nkp-fast] [--oidn-fast] [--width W --height H] [--no-validation]\n"
+                       "  [--render-size auto|640x640|1024x1024|1536x1536|2048x2048|1280x720|1920x1080|2560x1440|3840x2160]\n"
+                       "  [--ndl-spp 1..32 --ndl-points auto|1..16384 --ndl-steps 1|2]\n"
+@@ -942,6 +957,10 @@
+         headlessFrames=2*shotCount+2;
+         explicitFrames=true;
+     }
++    for(auto& [key,v]:lensOptions)if(auto st=mode.setDofOption(key,v);!st){
++        std::fprintf(stderr,"%s\n",st.message.c_str());return 1;
++    }
++    dofMode=mode.dof;
+     const auto initialFocus=shots[selected].lensMm>0 ? frontMark : 3u;
+     const auto initialAperture=shots[selected].lensMm>0 ? 0u : 1u;
+     if (headless && (live || split)) {
+@@ -1010,7 +1029,7 @@
+         OrbitController orbit;
+         orbit.frame(selected);
+         const auto homeYaw=orbit.yaw;
+-        scene.setCamera(orbit.toCamera({width,height},dofMode,initialFocus,initialAperture));
++        scene.setCamera(orbit.toCamera({width,height},dofMode,initialFocus,initialAperture,mode));
+         std::printf("[Scene] %s | %u instances | %u lights\n",shots[selected].key,scene.instanceCount(),scene.lightCount());
+         std::vector<double> times;
+         double total = 0, first = 0;
+@@ -1019,7 +1038,7 @@
+         for (rayxel::u32 f = 0; f < headlessFrames + warm; ++f) {
+             if (benchmark) {
+                 orbit.yaw = homeYaw + 0.18f * std::sin(0.055f * static_cast<float>(f));
+-                scene.setCamera(orbit.toCamera({width,height},dofMode,initialFocus,initialAperture));
++                scene.setCamera(orbit.toCamera({width,height},dofMode,initialFocus,initialAperture,mode));
+             }
+             if (mode.finalFrame)
+                 rs.samplesPerStep = std::min(rs.samplesPerStep, mode.samples - session.stats().accumulatedSamples);
+@@ -1411,7 +1430,7 @@
+         if (presentTest && !active.finalFrame) state.orbit.yaw += 0.008f;
+         auto rs = active.settings;
+         const auto output = state.outputSize(swapchain->extent());
+-        scene->setCamera(state.orbit.toCamera(output,state.dof,state.focus,state.aperture));
++        scene->setCamera(state.orbit.toCamera(output,state.dof,state.focus,state.aperture,state.mode));
+         rs.width = output.width;
+         rs.height = output.height;
+         rs.toneMap = state.toneMap;
+@@ -1555,7 +1574,9 @@
+                           rs.ndl.profile == 3 ? (rs.ndl.ssgi ? " | SSGI ON" : " | SSGI OFF") : "",
+                           state.compare ? (rs.ndl.screenLighting() ? "Sans | Avec" : "Brut | Traite") : aovName(state.aov),
+                           n.enable3dgne ? " 3DGNE" : "", n.enableNfi ? " NFI" : "");
+-        SetWindowTextA(hwnd,title);
++        auto captionDof=std::string(title);
++        if(!session.stats().dofStatus.empty())captionDof+=" | "+session.stats().dofStatus;
++        SetWindowTextA(hwnd,captionDof.c_str());
+         if (sceneTest && (loaded!=(selected+(realCount-1)/2)%shotCount ||
+             (active.pipeline()==Pipeline::CyNdl && session.stats().ndlFrames!=(realCount-1)%2+1))) return 1;
+         if (presentTest && realCount == headlessFrames) {
