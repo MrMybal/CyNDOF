@@ -47,7 +47,7 @@ def verify_layout(path):
     sample = "RxLensSample_natural" if "Wavefront" in path.name else "NdSample_natural"
     if layouts.get(sample) != [0, 12, 16, 24, 32, 36] or 40 not in strides:
         raise ValueError(f"Unexpected lens layout in {path}")
-    if path.name == "Resolve.spv" and layouts.get("Params_natural") != [0, 8, 16, 24, *range(32, 68, 4)]:
+    if path.name == "Resolve.spv" and layouts.get("Params_natural") != [0, 8, 16, 24, *range(32, 76, 4), 80]:
         raise ValueError("Autonomous push constants")
     if "rx" in path.parts and path.name.startswith("DepthOfField"):
         expected = [*range(0, 48, 4), *range(48, 88, 8), *range(88, 120, 4)]

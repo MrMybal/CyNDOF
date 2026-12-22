@@ -20,11 +20,11 @@
     "correction de couverture",
     "confiance temporelle"
   ],
-  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "generator_sha256": "58ecebc63529c617175f95e78cb4863642b8ca6dea45f2f968d409361e0dfb6c",
   "source_sha256": {
-    "src/session.cpp": "78dd2ef05de044589d7e8e00985edb471336c86628102b64cda5826bb934a0a3",
+    "src/session.cpp": "1d1461b38741b5adc30b678c2b8886b3d8107a8c54d0d79b06bb44f311d89801",
     "src/train.cpp": "8cce118d2f8ec7caffbb5b50e8a353d49c0b9926b5cce65f88992b40264caaab",
-    "shaders/CyNDOF.slang": "a61529f17c57ea2c6c2126543972ef3db06d3da4124cfba3edeb29f1a8eafd39"
+    "shaders/CyNDOF.slang": "72ad3cac1c2bce723f74173a6a6a09d161af98dd4e60fe1920c5e32d8eed8077"
   },
   "network_seed": 931,
   "batch_seed": 902,
@@ -137,20 +137,20 @@
       "spp": "1",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.16768",
-      "median": "0.0218064",
+      "log_mae": "0.167689",
+      "median": "0.0225299",
       "p95": "1.05986",
-      "edge_mae": "0.15735"
+      "edge_mae": "0.157264"
     },
     {
       "scene": "4",
       "spp": "1",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.143346",
-      "median": "0.0207971",
-      "p95": "0.748935",
-      "edge_mae": "0.130814"
+      "log_mae": "0.143134",
+      "median": "0.0222648",
+      "p95": "0.744112",
+      "edge_mae": "0.130811"
     },
     {
       "scene": "4",
@@ -187,20 +187,20 @@
       "spp": "2",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.147497",
-      "median": "0.034137",
-      "p95": "1.0189",
-      "edge_mae": "0.14569"
+      "log_mae": "0.147534",
+      "median": "0.0366576",
+      "p95": "1.02008",
+      "edge_mae": "0.145742"
     },
     {
       "scene": "4",
       "spp": "2",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.109757",
-      "median": "0.0285707",
-      "p95": "0.665435",
-      "edge_mae": "0.114575"
+      "log_mae": "0.109572",
+      "median": "0.0300781",
+      "p95": "0.663386",
+      "edge_mae": "0.114534"
     },
     {
       "scene": "4",
@@ -237,20 +237,20 @@
       "spp": "4",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.1232",
-      "median": "0.0393008",
-      "p95": "0.801168",
-      "edge_mae": "0.126294"
+      "log_mae": "0.122849",
+      "median": "0.0400993",
+      "p95": "0.801188",
+      "edge_mae": "0.126143"
     },
     {
       "scene": "4",
       "spp": "4",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.0821611",
-      "median": "0.0273343",
-      "p95": "0.51473",
-      "edge_mae": "0.0911658"
+      "log_mae": "0.0820435",
+      "median": "0.0285417",
+      "p95": "0.506507",
+      "edge_mae": "0.0910668"
     },
     {
       "scene": "5",
@@ -287,20 +287,20 @@
       "spp": "1",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.197234",
-      "median": "0.031146",
-      "p95": "1.11853",
-      "edge_mae": "0.165893"
+      "log_mae": "0.197127",
+      "median": "0.032034",
+      "p95": "1.11795",
+      "edge_mae": "0.166205"
     },
     {
       "scene": "5",
       "spp": "1",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.169769",
-      "median": "0.0305968",
-      "p95": "0.79742",
-      "edge_mae": "0.139438"
+      "log_mae": "0.169545",
+      "median": "0.0313184",
+      "p95": "0.803786",
+      "edge_mae": "0.139857"
     },
     {
       "scene": "5",
@@ -337,20 +337,20 @@
       "spp": "2",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.176826",
-      "median": "0.0494558",
-      "p95": "1.05613",
-      "edge_mae": "0.1512"
+      "log_mae": "0.176754",
+      "median": "0.0506702",
+      "p95": "1.04979",
+      "edge_mae": "0.15134"
     },
     {
       "scene": "5",
       "spp": "2",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.136118",
-      "median": "0.0386013",
-      "p95": "0.736648",
-      "edge_mae": "0.115702"
+      "log_mae": "0.135871",
+      "median": "0.0391816",
+      "p95": "0.730954",
+      "edge_mae": "0.11576"
     },
     {
       "scene": "5",
@@ -378,7 +378,7 @@
       "temporal": "0",
       "method": "neural",
       "log_mae": "0.106533",
-      "median": "0.0410493",
+      "median": "0.0410494",
       "p95": "0.598927",
       "edge_mae": "0.0931274"
     },
@@ -387,20 +387,20 @@
       "spp": "4",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.148844",
+      "log_mae": "0.148522",
       "median": "0.046132",
       "p95": "0.827261",
-      "edge_mae": "0.124302"
+      "edge_mae": "0.124166"
     },
     {
       "scene": "5",
       "spp": "4",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.100916",
-      "median": "0.0315862",
-      "p95": "0.585528",
-      "edge_mae": "0.0893412"
+      "log_mae": "0.10064",
+      "median": "0.0309567",
+      "p95": "0.582898",
+      "edge_mae": "0.0894255"
     }
   ],
   "file": "pt.cnd",

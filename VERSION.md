@@ -27,7 +27,7 @@ Corrections of the audit of 2026-12-22. The CNF1 captures and the CNDF v1 models
 ## Known limitations
 
 - The Realtime checkpoint misses the 10% spatial improvement target and increases median temporal error on both reserved scenes.
-- With history, the per-sample model reduces log error by 13.93–33.31% against the analytic baseline on the two synthetic sequences. At 1 spp without history the median temporal error increases.
+- With history, the per-sample model reduces log error by 13.99–33.22% against the analytic baseline on the two synthetic sequences. At 1 spp without history the median temporal error increases.
 - The training set uses analytic visibility and direct light. Indirect transport, glass and real scenes require further evaluation.
 - `Resolve.slang` is checked on an RTX 3090 and on an integrated Radeon, without the validation layers. The first RayXel attempt timed out, for a reason that is still unknown: at that size, the filter takes less than a millisecond. The host integrations are unverified on the GPU and remain experimental.
 

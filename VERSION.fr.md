@@ -27,7 +27,7 @@ Corrections de l’audit du 22 décembre 2026. Les captures CNF1 et les modèles
 ## Limites connues
 
 - Le modèle Realtime manque la cible de 10 % de gain spatial et augmente l’erreur temporelle médiane sur les deux scènes réservées.
-- Avec historique, le modèle par tirage réduit l’erreur logarithmique de 13,93 à 33,31 % face au témoin analytique sur les deux séquences synthétiques. À 1 tirage sans historique, la médiane temporelle augmente.
+- Avec historique, le modèle par tirage réduit l’erreur logarithmique de 13,99 à 33,22 % face au témoin analytique sur les deux séquences synthétiques. À 1 tirage sans historique, la médiane temporelle augmente.
 - Le jeu d’apprentissage utilise une visibilité analytique et une lumière directe. Le transport indirect, le verre et les scènes réelles restent à évaluer.
 - `Resolve.slang` est vérifié sur une RTX 3090 et sur une puce Radeon intégrée, sans les couches de validation. Le premier essai RayXel a dépassé son délai, pour une raison encore inconnue : à cette taille, le filtre prend moins d’une milliseconde. Les intégrations aux moteurs restent à vérifier sur GPU et expérimentales.
 

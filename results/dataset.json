@@ -30,6 +30,6 @@
   "bounces": 1,
   "size_bytes": 525396,
   "sha256": "ccfd889e762914179c76912613f200271ce5021003b59eee2696670921f07b7f",
-  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "generator_sha256": "58ecebc63529c617175f95e78cb4863642b8ca6dea45f2f968d409361e0dfb6c",
   "file": "build/mini.cnf"
 }

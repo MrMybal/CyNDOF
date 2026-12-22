@@ -20,11 +20,11 @@
     "correction de couverture",
     "confiance temporelle"
   ],
-  "generator_sha256": "e667ad21739f8788c89c8cda853a9c9d4781e4adeb93834fe848823dd1ea7379",
+  "generator_sha256": "58ecebc63529c617175f95e78cb4863642b8ca6dea45f2f968d409361e0dfb6c",
   "source_sha256": {
-    "src/session.cpp": "78dd2ef05de044589d7e8e00985edb471336c86628102b64cda5826bb934a0a3",
+    "src/session.cpp": "1d1461b38741b5adc30b678c2b8886b3d8107a8c54d0d79b06bb44f311d89801",
     "src/train.cpp": "8cce118d2f8ec7caffbb5b50e8a353d49c0b9926b5cce65f88992b40264caaab",
-    "shaders/CyNDOF.slang": "a61529f17c57ea2c6c2126543972ef3db06d3da4124cfba3edeb29f1a8eafd39"
+    "shaders/CyNDOF.slang": "72ad3cac1c2bce723f74173a6a6a09d161af98dd4e60fe1920c5e32d8eed8077"
   },
   "network_seed": 931,
   "batch_seed": 902,
@@ -145,20 +145,20 @@
       "spp": "0",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.0744206",
-      "median": "0.00185883",
+      "log_mae": "0.0745932",
+      "median": "0.00216892",
       "p95": "0.27686",
-      "edge_mae": "0.132331"
+      "edge_mae": "0.132436"
     },
     {
       "scene": "4",
       "spp": "0",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.074846",
-      "median": "0.00251175",
+      "log_mae": "0.0750879",
+      "median": "0.0029204",
       "p95": "0.271307",
-      "edge_mae": "0.130217"
+      "edge_mae": "0.13035"
     },
     {
       "scene": "5",
@@ -205,20 +205,20 @@
       "spp": "0",
       "temporal": "1",
       "method": "analytic",
-      "log_mae": "0.102163",
-      "median": "0.00550418",
-      "p95": "0.443874",
-      "edge_mae": "0.158363"
+      "log_mae": "0.102337",
+      "median": "0.00574381",
+      "p95": "0.44389",
+      "edge_mae": "0.158399"
     },
     {
       "scene": "5",
       "spp": "0",
       "temporal": "1",
       "method": "neural",
-      "log_mae": "0.101561",
-      "median": "0.00622125",
-      "p95": "0.435374",
-      "edge_mae": "0.15454"
+      "log_mae": "0.10181",
+      "median": "0.00665274",
+      "p95": "0.43608",
+      "edge_mae": "0.154643"
     }
   ],
   "file": "rt.cnd",
