@@ -18,19 +18,24 @@ template <class F> void rows(int w, int h, F &&row) {
         },
         std::max(1u, 2048u / U(w)));
 }
-// Distance to each neighbour and radius of the aperture in its direction, the same for every pixel.
+// Distance to each neighbour and radius of the aperture in its direction, the same for every pixel. In front
+// of the focus the image of the aperture is turned by half a turn, which shows with an odd number of blades.
 struct Neighbours {
     struct Cell {
-        float distance, shape;
+        float distance, shape, near;
     };
     int reach;
     std::vector<Cell> cells;
     Neighbours(const LensParams &lens, float radius) : reach(int(std::ceil(radius + .5f))) {
+        // The pixel itself has no direction: it is always within the aperture.
+        auto shape = [&](int x, int y) {
+            return lens.blades && (x || y) ? lens.support(std::atan2(float(y), float(x))) : 1;
+        };
         for (int y = -reach; y <= reach; ++y)
-            for (int x = -reach; x <= reach; ++x)
-                // The pixel itself has no direction: it is always within the aperture.
-                cells.push_back({std::hypot(float(x), float(y)),
-                                 lens.blades && (x || y) ? lens.support(std::atan2(float(y), float(x))) : 1});
+            for (int x = -reach; x <= reach; ++x) {
+                const float far = shape(x, y);
+                cells.push_back({std::hypot(float(x), float(y)), far, lens.blades % 2 ? shape(-x, -y) : far});
+            }
     }
     // Cell of x = 0 in the row y.
     const Cell *row(int y) const { return &cells[(y + reach) * (2 * reach + 1) + reach]; }
@@ -146,13 +151,13 @@ Prepared prepare(const Inputs &in) {
                     for (int v = std::max(0, y - r); v <= std::min(h - 1, y + r); ++v) {
                         const auto *cell = table.row(v - y);
                         for (int u = std::max(0, x - r); u <= std::min(w - 1, x + r); ++u) {
-                            const auto [d, shape] = cell[u - x];
+                            const auto [d, shape, turned] = cell[u - x];
                             if (d > radius + .5f)
                                 continue;
                             int q = v * w + u;
                             float b = p.coc[q];
                             if (b < -.5f) {
-                                float wt = sat(-b * shape - d + .5f) / std::max(1.f, area * b * b);
+                                float wt = sat(-b * turned - d + .5f) / std::max(1.f, area * b * b);
                                 near = near + p.raw[q] * wt;
                                 nw += wt;
                                 if (wt > nearBest) {

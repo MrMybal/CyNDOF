@@ -47,7 +47,10 @@ void reference(const Image &a, const LensParams &lens) {
                 for (int u = std::max(0, x - r); u <= std::min(w - 1, x + r); ++u) {
                     const int q = v * w + u;
                     const float b = p.coc[q], d = std::hypot(float(u - x), float(v - y));
-                    const float shape = lens.blades && q != i ? lens.support(std::atan2(float(v - y), float(u - x))) : 1;
+                    // In front of the focus the image of the aperture is turned by half a turn.
+                    const int side = b < -.5f && lens.blades % 2 ? -1 : 1;
+                    const float shape =
+                        lens.blades && q != i ? lens.support(std::atan2(float(side * (v - y)), float(side * (u - x)))) : 1;
                     if (b < -.5f) {
                         const float wt = sat(-b * shape - d + .5f) / std::max(1.f, area * b * b);
                         near = near + a.sharp[q] * wt;
@@ -73,6 +76,36 @@ void reference(const Image &a, const LensParams &lens) {
         CHECK(!std::memcmp(&k.base, &base, 12) && !std::memcmp(&k.alternate, &alt, 12) &&
               !std::memcmp(&k.foreground, &fg, 12) && k.coverage == coverage);
     }
+}
+// A bright point out of focus draws the aperture, turned by half a turn in front of the focus. Compares the
+// filter with rays through LensParams::sample.
+bool orientation() {
+    constexpr int w = 96, h = 64;
+    bool ok = true;
+    for (U blades : {0u, 4u, 5u, 6u, 7u})
+        for (float z : {1.f, INFINITY}) {
+            LensParams lens{2, .36f, 1.05f, 12, blades, .2f};
+            Image a{w, h, std::vector<RGB>(w * h), std::vector<Guide>(w * h, Guide{z})};
+            a.sharp[32 * w + 48] = {1000, 1000, 1000};
+            auto out = CpuSession().process(a.inputs(lens));
+            const float radius = lens.coc(z, h);
+            std::vector<float> rays(w * h);
+            for (int j = 0; j < 200000; ++j) { // the pixel p sees the point p + uv * radius
+                auto uv = lens.sample(std::fmod(j * .61803398875f, 1.f), (j + .5f) / 200000);
+                rays[int(32.5f - uv.y * radius) * w + int(48.5f - uv.x * radius)] += 1;
+            }
+            float most = 0, mostRays = 0;
+            for (int i = 0; i < w * h; ++i)
+                most = std::max(most, out.hdr[i].r), mostRays = std::max(mostRays, rays[i]);
+            float both = 0, any = 0;
+            for (int i = 0; i < w * h; ++i) {
+                bool x = out.hdr[i].r > .3f * most, y = rays[i] > .3f * mostRays;
+                both += x && y, any += x || y;
+            }
+            std::cout << blades << " blades, radius " << radius << " px: overlap with the rays " << both / any << "\n";
+            ok &= both / any > .92f;
+        }
+    return ok;
 }
 // Three images with history: the number of threads must not change a single bit.
 void threads(Mode mode, const char *model) {
@@ -117,6 +150,7 @@ double milliseconds(const Image &a, const LensParams &lens) {
     return best;
 }
 int main() try {
+    const bool oriented = orientation();
     auto small = objects(97, 61);
     for (U threads : {1u, 8u}) {
         cynnl::setThreadCount(threads);
@@ -141,6 +175,7 @@ int main() try {
     const double parallel = milliseconds(a, lens);
     std::cout << "640x360: disk " << disk << " ms, 6 blades " << blades << " ms, 8 threads " << parallel << " ms\n";
     CHECK(blades < 2 * disk);
+    CHECK(oriented);
     std::cout << "filter OK\n";
     return 0;
 } catch (const std::exception &e) {

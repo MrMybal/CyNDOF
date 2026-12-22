@@ -33,7 +33,8 @@ float3 ndPredict(float* w,uint n,float c,float3 base,float3 alt,float3 fg,float 
     }
     return outV;
 }
-// Radius of the aperture in the direction of v, relative to its corners.
+// Radius of the aperture in the direction of v, relative to its corners. In front of the focus the image of
+// the aperture is turned by half a turn: pass -v for a near source.
 float ndShape(float2 v,uint blades,float rotation){
     float h=3.14159265/blades;
     float theta=atan2(v.y,v.x)-rotation;
@@ -71,7 +72,7 @@ NdOutput ndGather(int2 p,int2 limit,float c,float cap,uint blades,float rotation
         float b=ndCoc(q),shape=1;
         if(b>=ndNoDepth) continue;
         b=clamp(b,-cap,cap);
-        if(blades!=0&&d>0)shape=ndShape(float2(q-p),blades,rotation);
+        if(blades!=0&&d>0)shape=ndShape(float2(b<-.5?p-q:q-p),blades,rotation);
         if(b<-.5){
             if(-b>reach.exact) continue;
             float wt=saturate(-b*shape-d+.5)/max(1.0,area*b*b);
@@ -95,15 +96,17 @@ NdOutput ndGather(int2 p,int2 limit,float c,float cap,uint blades,float rotation
             float2 v=float2(x,y)*size+.5*(size-1)-float2(p);float d=length(v);
             if(d>edge) continue;
             NdBlock block=ndBlock(k,int2(x,y));
-            float shape=blades!=0&&d>0?ndShape(v,blades,rotation):1;
+            const bool shaped=blades!=0&&d>0;
             if(block.near.a>0){
                 float n=floor(block.near.a/128),b=block.near.a-128*n;
+                float shape=shaped?ndShape(-v,blades,rotation):1;
                 float wt=saturate((b*shape-d)/size+.5)/max(1.0,area*b*b);
                 nearRgb+=block.near.rgb*wt;nw+=n*wt;
             }
             if(far&&block.far.a>0){
                 float n=floor(block.far.a/128),b=block.far.a-128*n-1;
                 if(b>=c-.5){
+                    float shape=shaped?ndShape(v,blades,rotation):1;
                     float wt=saturate((own*shape-d)/size+.5);
                     soft+=block.far.rgb*wt;sw+=n*wt;
                 }
