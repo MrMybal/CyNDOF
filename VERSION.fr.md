@@ -22,6 +22,7 @@ Corrections de l’audit du 22 décembre 2026. Les captures CNF1 et les modèles
 - **A1, le filtre GPU est comparé au CPU.** Le test `gpu` exécute `Resolve.slang` avec des profondeurs nulle, infinie, très proche et en pente autour du point, 0 et 3 à 7 lames, des points lumineux au bord, 1, 2 et 4 tirages, avec et sans les modèles. Le plus grand écart vaut 2 % de la tolérance du contrat. Un défaut a été trouvé et corrigé : avec des lames, le CPU réduisait le poids du pixel lui-même quand son rayon était inférieur à 1 px. **Les résultats CPU changent** légèrement à cet endroit.
 - `VkSession` peut recevoir les fonctions du périphérique de l’hôte (`VolkDeviceTable`, dernier argument du constructeur) au lieu des fonctions globales de volk.
 - **B3, le bokeh d’un objet proche a la bonne orientation.** Devant le point, l’image de l’ouverture est tournée d’un demi-tour. Le filtre la dessinait comme pour l’arrière-plan, ce qui se voit avec un nombre impair de lames : le recouvrement avec des rayons tracés passe de 83 à 99 % avec 5 lames et de 90 à 98 % avec 7. **Les résultats changent** sur CPU et sur GPU pour les objets proches avec un nombre impair de lames. SPIR-V à recompiler.
+- **B4, un enregistrement qui échoue garde le fichier précédent.** `saveModel` et `writeCapture` écrivaient directement dans le fichier final : une coupure ou un disque plein laissait un modèle ou une capture illisible à la place du bon. Ils écrivent maintenant `<nom>.part` à côté, puis le renomment. Les formats ne changent pas.
 
 ## Limites connues
 

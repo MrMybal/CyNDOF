@@ -22,6 +22,7 @@ Corrections of the audit of 2026-12-22. The CNF1 captures and the CNDF v1 models
 - **A1, the GPU filter is compared with the CPU.** The test `gpu` runs `Resolve.slang` with depths at 0, infinite, very close and sloping through the focus, 0 and 3 to 7 blades, bright points on the borders, 1, 2 and 4 samples, with and without the models. The largest difference is 2% of the tolerance of the contract. One was found and fixed: with blades, the CPU reduced the weight of the pixel itself when its radius was below 1 px. **CPU results change** slightly there.
 - `VkSession` can take the device functions of the host (`VolkDeviceTable`, last argument of the constructor) instead of the global functions of volk.
 - **B3, the bokeh of a near object has the right orientation.** In front of the focus, the image of the aperture is turned by half a turn. The filter drew it like the background, which shows with an odd number of blades: the overlap with traced rays goes from 83 to 99% with 5 blades and from 90 to 98% with 7. **Results change** on the CPU and on the GPU for near objects with an odd number of blades. SPIR-V: compile again.
+- **B4, a save that fails keeps the previous file.** `saveModel` and `writeCapture` wrote straight into the final file: an interruption or a full disk left an unreadable model or capture in place of the good one. They now write `<name>.part` beside it, then rename it. The formats do not change.
 
 ## Known limitations
 
