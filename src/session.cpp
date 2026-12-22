@@ -277,10 +277,13 @@ Outputs CpuSession::process(const Inputs &in, bool diagnostics) {
         coverage[i] /= weight;
         confidence[i] /= weight;
     }
-    auto reproject = [&](U i, const Guide &g) -> U {
-        float u = i % w + .5f + g.motion.x * w + f.previousJitter.x - f.jitter.x;
-        float v = i / w + .5f + g.motion.y * h + f.previousJitter.y - f.jitter.y;
-        return u >= 0 && v >= 0 && u < w && v < h ? U(v) * w + U(u) : n;
+    // Position in the previous image, in pixels from its top left corner.
+    auto reproject = [&](U i, const Guide &g) -> Vec2 {
+        return {i % w + .5f + g.motion.x * w + f.previousJitter.x - f.jitter.x,
+                i / w + .5f + g.motion.y * h + f.previousJitter.y - f.jitter.y};
+    };
+    auto nearest = [&](Vec2 at) -> U {
+        return at.x >= 0 && at.y >= 0 && at.x < w && at.y < h ? U(at.y) * w + U(at.x) : n;
     };
     auto stable = [&](U now, U old) {
         if (now >= n || old >= n || !compatible(in.guides[now], guide[old]))
@@ -288,23 +291,66 @@ Outputs CpuSession::process(const Inputs &in, bool diagnostics) {
         float c = p.coc[now], b = radius[old];
         return b * c >= 0 && std::abs(c - b) < 1;
     };
+    // History between the pixels, from those that show the surface of `src`. The nearest pixel alone would
+    // be the same one again under a slow motion, which mixes a shifted image with the current one.
+    auto resample = [&](U plane, U src, Vec2 at) -> RGB {
+        auto split = [](float x, int &cell) {
+            x -= .5f;
+            cell = int(std::floor(x + 1.f / 256));
+            float t = x - cell;
+            return t < 1.f / 256 ? 0 : t;
+        };
+        int x, y;
+        const float tx = split(at.x, x), ty = split(at.y, y);
+        auto cubic = [](float t) {
+            return std::array{t * (-.5f + t * (1 - .5f * t)), 1 + t * t * (1.5f * t - 2.5f),
+                              t * (.5f + t * (2 - 1.5f * t)), t * t * (.5f * t - .5f)};
+        };
+        auto gather = [&](const std::array<float, 4> &wx, const std::array<float, 4> &wy, RGB &sum) {
+            float kept = 0;
+            bool all = true;
+            for (int j = 0; j < 4; ++j)
+                for (int k = 0; k < 4; ++k) {
+                    const float wt = wx[k] * wy[j];
+                    const int u = x + k - 1, v = y + j - 1;
+                    if (wt == 0)
+                        continue;
+                    if (u < 0 || v < 0 || u >= w || v >= h || !stable(src, history[plane + v * w + u].source)) {
+                        all = false;
+                        continue;
+                    }
+                    sum = sum + history[plane + v * w + u].rgb * wt;
+                    kept += wt;
+                }
+            if (kept > 0)
+                sum = sum / kept;
+            return all;
+        };
+        RGB sharp{}, linear{};
+        if (gather(cubic(tx), cubic(ty), sharp)) // Catmull-Rom keeps the detail from one image to the next
+            return sharp;
+        gather({0, 1 - tx, tx, 0}, {0, 1 - ty, ty, 0}, linear);
+        return linear;
+    };
     auto next = spatial;
     for (U i = 0; i < n; ++i) {
         float accepted[2]{};
         // Reject newly uncovered pixels before evaluating their separate layers.
-        if (temporal && stable(i, reproject(i, in.guides[i]))) {
+        if (temporal && stable(i, nearest(reproject(i, in.guides[i])))) {
             for (U plane = 0; plane < planes; ++plane) {
                 U base = plane * n;
                 auto [now, src] = spatial[base + i];
-                if (src >= n)
+                // Realtime does not filter a layer in focus: there is no noise to average.
+                if (src >= n || (!pt && !(std::abs(p.coc[src]) > .5f)))
                     continue;
-                U q = reproject(i, in.guides[src]);
+                const Vec2 at = reproject(i, in.guides[src]);
+                U q = nearest(at);
                 if (q >= n)
                     continue;
-                auto [old, prev] = history[base + q];
+                U prev = history[base + q].source;
                 if (!stable(src, prev))
                     continue;
-                old = old * (f.exposure / last.exposure);
+                RGB old = resample(base, src, at) * (f.exposure / last.exposure);
                 float d = std::abs(compressed(now) - compressed(old));
                 if (!old.valid() || !(d < .16f))
                     continue;

@@ -139,13 +139,19 @@ int main() {
         guide.reliable = true;
         guide.id = U(guide.z);
     }
-    r.lens.focus = 4;
-    r.frame.cut = true;
-    s.process(r);
-    r.frame.cut = false;
-    r.frame.frame++;
-    auto both = s.process(r, true).debug[841];
-    CHECK(both.nearHistory > 0 && both.farHistory > 0);
+    auto second = [&](float focus) {
+        r.lens.focus = focus;
+        r.frame.cut = true;
+        r.frame.frame++;
+        s.process(r);
+        r.frame.cut = false;
+        r.frame.frame++;
+        return s.process(r, true).debug[841];
+    };
+    auto focused = second(4);
+    CHECK(focused.coc == 0 && focused.nearHistory > 0 && !focused.farHistory);
+    auto both = second(3.5f);
+    CHECK(both.coc > .5f && both.nearHistory > 0 && both.farHistory > 0);
     guides[840].motion = {1, 0};
     r.frame.frame++;
     auto far = s.process(r, true).debug[841];
