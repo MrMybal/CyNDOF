@@ -1,4 +1,7 @@
 // Scalar layout. The host provides ndColor(int2) and ndCoc(int2).
+// ndCoc returns ndNoDepth where the depth is unavailable: such a pixel stays as it is and does not reach
+// its neighbours, as on the CPU.
+static const float ndNoDepth=1e30;
 struct NdSample {
     float3 rgb; float z;
     float2 subpixel, lens;
@@ -57,15 +60,20 @@ NdOutput ndSpatial(int2 p,int2 limit,float c,float cap,uint blades,float rotatio
         o.color/=max(wt,1e-6);o.alpha/=max(wt,1e-6);o.confidence/=max(wt,1e-6);
         return o;
     }
+    const bool known=ndCoc(p)<ndNoDepth;
+    if(!known)c=0;
     float3 hard=0,soft=0,nearRgb=0;
     float hw=0,sw=0,nw=0;
     int r=int(ceil(cap+.5));
     float area=blades==0?3.14159265:.5*blades*sin(6.2831853/max(1u,blades));
+    if(known)
     [loop] for(int y=max(0,p.y-r);y<=min(limit.y,p.y+r);y++)
     [loop] for(int x=max(0,p.x-r);x<=min(limit.x,p.x+r);x++){
         int2 q=int2(x,y);float d=length(float2(q-p));
         if(d>cap+.5) continue;
-        float b=clamp(ndCoc(q),-cap,cap),shape=1;
+        float b=ndCoc(q),shape=1;
+        if(b>=ndNoDepth) continue;
+        b=clamp(b,-cap,cap);
         if(blades!=0&&d>0){
             float h=3.14159265/blades;
             float theta=atan2(float(y-p.y),float(x-p.x))-rotation;

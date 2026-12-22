@@ -7,8 +7,11 @@ struct Params {
 };
 [[vk::push_constant]] ConstantBuffer<Params> pc;
 float3 ndColor(int2 q){return pc.input[q.y*pc.w+q.x].rgb;}
-float ndCoc(int2 q){return pc.scale*(pc.invFocus-1/max(1e-6,pc.input[q.y*pc.w+q.x].a));}
 #include "CyNDOF.slang"
+float ndCoc(int2 q){
+    float z=pc.input[q.y*pc.w+q.x].a;
+    return z>0?pc.scale*(pc.invFocus-1/z):ndNoDepth;
+}
 [shader("compute")]
 [numthreads(8,8,1)]
 void csResolve(uint3 tid:SV_DispatchThreadID){

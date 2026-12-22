@@ -7,7 +7,7 @@ struct Push {
     float scale, invFocus, cap, rotation;
     U blades;
 };
-static_assert(offsetof(Push, blades) == 64);
+static_assert(offsetof(Push, blades) + 4 == VkSession::pushBytes);
 void VkSession::beginFrame(U slot) {
     if (slot >= slots || ready)
         throw std::invalid_argument("slot");
@@ -42,7 +42,7 @@ void VkSession::record(VkCommandBuffer cmd, const VkFrame &f) {
            f.height,        f.hidden,         f.spp,           f.lens.scale(f.height), 1 / f.lens.focus,
            f.lens.cap,      f.lens.rotation,  f.lens.blades};
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, 68, &p);
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, VkSession::pushBytes, &p);
     vkCmdDispatch(cmd, (f.width + 7) / 8, (f.height + 7) / 8, 1);
 }
 cynnl::Status VkSession::infer(cynnl::vk::VkNetwork &net, VkCommandBuffer cmd, U slot,

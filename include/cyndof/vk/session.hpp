@@ -20,6 +20,7 @@ class VkSession {
     bool ready = false;
 
   public:
+    static constexpr U pushBytes = 68; // compute push constants of the pipeline layout
     VkSession(VkPipeline p, VkPipelineLayout l, U count) : pipeline(p), layout(l), slots(count) {}
     void beginFrame(U slot);
     void record(VkCommandBuffer, const VkFrame &);
