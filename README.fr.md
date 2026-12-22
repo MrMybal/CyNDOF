@@ -23,7 +23,7 @@ CyNDOF est une bibliothèque C++20 pour intégrer la profondeur de champ à un m
 
 > **Expérimental · 0.1.0**
 >
-> Les modèles fournis ont été entraînés sur des scènes synthétiques à deux plans. Realtime manque le seuil de qualité. Le mode par tirage améliore les deux mesures sur ces scènes avec historique. La parité et les performances GPU restent à vérifier. Voir les [notes de version et limites](VERSION.fr.md).
+> Les modèles fournis ont été entraînés sur des scènes synthétiques à deux plans. Realtime manque le seuil de qualité. Le mode par tirage améliore les deux mesures sur ces scènes avec historique. Le filtre GPU autonome concorde avec le CPU sur deux cartes. Les intégrations aux moteurs restent à vérifier sur GPU. Voir les [notes de version et limites](VERSION.fr.md).
 
 [![Trois recadrages du fil, des lumières HDR et du fond révélé, comparés sur cinq colonnes de rendus CPU et de références](results/crops.svg)](results/crops.svg)
 
@@ -101,6 +101,14 @@ Utiliser CyNNL avec Vulkan et rendre `slangc` accessible dans le chemin de reche
 ```
 cmake -S . -B build/vk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNDOF_ENABLE_VULKAN=ON -DCYNDOF_BUILD_TESTS=OFF -DCYNDOF_BUILD_TOOLS=OFF
 cmake --build build/vk --target cyndof_vk --parallel 2
+```
+
+Configurer avec `-DCYNDOF_BUILD_TESTS=ON` pour comparer le shader au CPU sur un périphérique Vulkan. Le test est ignoré s’il n’y en a pas.
+
+```
+cmake -S . -B build/vk -DCYNDOF_BUILD_TESTS=ON
+cmake --build build/vk --parallel 2
+ctest --test-dir build/vk -L gpu --output-on-failure
 ```
 
 L’hôte gère la synchronisation, les pipelines et le stockage. Voir [l’enregistrement Vulkan](Documentation/Documentation.html#/fr/vulkan/record).

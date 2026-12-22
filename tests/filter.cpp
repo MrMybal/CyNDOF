@@ -47,7 +47,7 @@ void reference(const Image &a, const LensParams &lens) {
                 for (int u = std::max(0, x - r); u <= std::min(w - 1, x + r); ++u) {
                     const int q = v * w + u;
                     const float b = p.coc[q], d = std::hypot(float(u - x), float(v - y));
-                    const float shape = lens.blades ? lens.support(std::atan2(float(v - y), float(u - x))) : 1;
+                    const float shape = lens.blades && q != i ? lens.support(std::atan2(float(v - y), float(u - x))) : 1;
                     if (b < -.5f) {
                         const float wt = sat(-b * shape - d + .5f) / std::max(1.f, area * b * b);
                         near = near + a.sharp[q] * wt;

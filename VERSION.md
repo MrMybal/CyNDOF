@@ -19,12 +19,13 @@ Corrections of the audit of 2026-12-22. The CNF1 captures and the CNDF v1 models
 
   **API**: the pipeline layout needs `VkSession::pushBytes` (84) bytes of push constants instead of 68, and `Resolve.spv` must be compiled again. Without work memory the results do not change. Shaders that include `CyNDOF.slang` and call `ndSpatial` keep their results and their cost; `ndGather` is the new entry for those that know what reaches a pixel.
 - **O2, a faster CPU filter.** The distance and the shape of the blades come from a table instead of `hypot`, `atan2` and `cos` for every neighbour, each tile of 8 pixels knows the near blur that really reaches it, and the rows run on the threads of CyNNL. `prepare` at 640x360 goes from 335 to 56 ms with a disk and from 1342 to 55 ms with 6 blades on one thread, then 19 ms on 8 threads. The results are the same, bit for bit, whatever the number of threads. `CpuSession` therefore uses the thread pool of CyNNL, or the executor of the host: `cynnl::setThreadCount(1)` or `CYNNL_THREADS=1` keeps everything on the calling thread.
+- **A1, the GPU filter is compared with the CPU.** The test `gpu` runs `Resolve.slang` with depths at 0, infinite, very close and sloping through the focus, 0 and 3 to 7 blades, bright points on the borders, 1, 2 and 4 samples, with and without the models. The largest difference is 2% of the tolerance of the contract. One was found and fixed: with blades, the CPU reduced the weight of the pixel itself when its radius was below 1 px. **CPU results change** slightly there.
 
 ## Known limitations
 
 - The Realtime checkpoint misses the 10% spatial improvement target and increases median temporal error on both reserved scenes.
 - With history, the per-sample model reduces log error by 13.93–33.31% against the analytic baseline on the two synthetic sequences. At 1 spp without history the median temporal error increases.
 - The training set uses analytic visibility and direct light. Indirect transport, glass and real scenes require further evaluation.
-- Vulkan execution, GPU timing and parity are unverified. The first RayXel attempt timed out. The host interfaces remain experimental.
+- `Resolve.slang` is checked on an RTX 3090 and on an integrated Radeon, without the validation layers. The first RayXel attempt timed out, for a reason that is still unknown: at that size, the filter takes less than a millisecond. The host integrations are unverified on the GPU and remain experimental.
 
 [Getting started](README.md) · [Measurements](results/metrics.csv) · [Français](VERSION.fr.md)

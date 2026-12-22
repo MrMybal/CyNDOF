@@ -23,7 +23,7 @@ CyNDOF is a C++20 library for developers adding depth of field to a renderer. Wo
 
 > **Experimental · 0.1.0**
 >
-> The supplied models were trained on synthetic two-plane scenes. Realtime misses the quality target. The sampled mode improves both error measures in these scenes with history enabled. GPU parity and performance remain unverified. See [version notes and limitations](VERSION.md).
+> The supplied models were trained on synthetic two-plane scenes. Realtime misses the quality target. The sampled mode improves both error measures in these scenes with history enabled. The standalone GPU filter matches the CPU on two devices. The renderer integrations remain unverified on the GPU. See [version notes and limitations](VERSION.md).
 
 [![Three views of a wire, HDR highlights and newly visible background, with five CPU estimates and references](results/crops.en.svg)](results/crops.en.svg)
 
@@ -101,6 +101,14 @@ Use a Vulkan-enabled CyNNL with `slangc` on the search path. These commands comp
 ```
 cmake -S . -B build/vk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCYNDOF_ENABLE_VULKAN=ON -DCYNDOF_BUILD_TESTS=OFF -DCYNDOF_BUILD_TOOLS=OFF
 cmake --build build/vk --target cyndof_vk --parallel 2
+```
+
+Configure with `-DCYNDOF_BUILD_TESTS=ON` to compare the shader with the CPU on a Vulkan device. The test is skipped without one.
+
+```
+cmake -S . -B build/vk -DCYNDOF_BUILD_TESTS=ON
+cmake --build build/vk --parallel 2
+ctest --test-dir build/vk -L gpu --output-on-failure
 ```
 
 The host owns synchronization, pipelines and storage. See [Vulkan recording](Documentation/Documentation.html#/en/vulkan/record).

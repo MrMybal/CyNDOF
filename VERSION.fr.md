@@ -19,12 +19,13 @@ Corrections de l’audit du 22 décembre 2026. Les captures CNF1 et les modèles
 
   **API** : le layout du pipeline demande `VkSession::pushBytes` (84) octets de push constants au lieu de 68, et `Resolve.spv` est à recompiler. Sans mémoire de travail, les résultats ne changent pas. Les shaders qui incluent `CyNDOF.slang` et appellent `ndSpatial` gardent leurs résultats et leur coût ; `ndGather` est la nouvelle entrée pour ceux qui savent ce qui atteint un pixel.
 - **O2, un filtre CPU plus rapide.** La distance et la forme des lames viennent d’une table au lieu de `hypot`, `atan2` et `cos` pour chaque voisin, chaque tuile de 8 pixels connaît le flou proche qui l’atteint vraiment, et les lignes sont réparties sur les fils de CyNNL. `prepare` en 640x360 passe de 335 à 56 ms avec un disque et de 1342 à 55 ms avec 6 lames sur un fil, puis 19 ms sur 8 fils. Les résultats sont identiques au bit près, quel que soit le nombre de fils. `CpuSession` utilise donc les fils de CyNNL, ou l’exécuteur de l’hôte : `cynnl::setThreadCount(1)` ou `CYNNL_THREADS=1` garde tout sur le fil appelant.
+- **A1, le filtre GPU est comparé au CPU.** Le test `gpu` exécute `Resolve.slang` avec des profondeurs nulle, infinie, très proche et en pente autour du point, 0 et 3 à 7 lames, des points lumineux au bord, 1, 2 et 4 tirages, avec et sans les modèles. Le plus grand écart vaut 2 % de la tolérance du contrat. Un défaut a été trouvé et corrigé : avec des lames, le CPU réduisait le poids du pixel lui-même quand son rayon était inférieur à 1 px. **Les résultats CPU changent** légèrement à cet endroit.
 
 ## Limites connues
 
 - Le modèle Realtime manque la cible de 10 % de gain spatial et augmente l’erreur temporelle médiane sur les deux scènes réservées.
 - Avec historique, le modèle par tirage réduit l’erreur logarithmique de 13,93 à 33,31 % face au témoin analytique sur les deux séquences synthétiques. À 1 tirage sans historique, la médiane temporelle augmente.
 - Le jeu d’apprentissage utilise une visibilité analytique et une lumière directe. Le transport indirect, le verre et les scènes réelles restent à évaluer.
-- L’exécution Vulkan, la durée GPU et la parité restent à vérifier. Le premier essai RayXel a dépassé son délai. Les interfaces hôtes restent expérimentales.
+- `Resolve.slang` est vérifié sur une RTX 3090 et sur une puce Radeon intégrée, sans les couches de validation. Le premier essai RayXel a dépassé son délai, pour une raison encore inconnue : à cette taille, le filtre prend moins d’une milliseconde. Les intégrations aux moteurs restent à vérifier sur GPU et expérimentales.
 
 [Prise en main](README.fr.md) · [Mesures](results/metrics.csv) · [English](VERSION.md)

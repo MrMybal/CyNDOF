@@ -28,8 +28,9 @@ struct Neighbours {
     Neighbours(const LensParams &lens, float radius) : reach(int(std::ceil(radius + .5f))) {
         for (int y = -reach; y <= reach; ++y)
             for (int x = -reach; x <= reach; ++x)
+                // The pixel itself has no direction: it is always within the aperture.
                 cells.push_back({std::hypot(float(x), float(y)),
-                                 lens.blades ? lens.support(std::atan2(float(y), float(x))) : 1});
+                                 lens.blades && (x || y) ? lens.support(std::atan2(float(y), float(x))) : 1});
     }
     // Cell of x = 0 in the row y.
     const Cell *row(int y) const { return &cells[(y + reach) * (2 * reach + 1) + reach]; }

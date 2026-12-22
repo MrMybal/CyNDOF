@@ -20,6 +20,10 @@ struct Scene {
     std::vector<RGB> sharp = std::vector<RGB>(n, RGB{.1f, .1f, .1f});
     std::vector<Guide> guides = std::vector<Guide>(n, Guide{2});
     float exact = 0; // VkFrame::exactRadius, 0 to run without work memory
+    const char *model = nullptr;
+    U spp = 0; // lens samples per pixel, 0 for Realtime
+    std::vector<LensSample> samples = {};
+    Mode mode() const { return spp ? Mode::Sampled : Mode::Realtime; }
 };
 class Gpu {
     std::unique_ptr<cynnl::vk::HeadlessHost> host;
@@ -92,12 +96,26 @@ class Gpu {
     std::vector<std::array<float, 4>> resolve(const Scene &s, U repeat = 1) {
         const U n = s.n;
         std::vector<std::array<float, 4>> pixels(n);
+        // With samples, the shader takes their mean as its input.
+        auto raw = s.spp ? prepare({{s.w, s.h}, s.lens, s.mode(), s.guides, s.sharp, s.samples, s.spp}).raw : s.sharp;
         for (U i = 0; i < n; ++i)
-            pixels[i] = {s.sharp[i].r, s.sharp[i].g, s.sharp[i].b, s.guides[i].z};
+            pixels[i] = {raw[i].r, raw[i].g, raw[i].b, s.guides[i].z};
         auto input = buffer(n * 16, pixels.data()), output = buffer(n * 16);
         auto bind = [](const cynnl::vk::GpuBuffer &b) { return Binding{b.deviceAddress(), b.size()}; };
         VkFrame frame{s.w, s.h, 0, s.lens, bind(input), bind(output)};
-        cynnl::vk::GpuBuffer work;
+        cynnl::vk::GpuBuffer work, model, samples;
+        if (s.model) {
+            auto net = loadModel(s.model, s.mode());
+            auto &weights = net.mlpMasterParams();
+            model = buffer(weights.size() * 4, weights.data());
+            frame.model = bind(model);
+            frame.hidden = net.config().mlp.hiddenWidth;
+        }
+        if (s.spp) {
+            samples = buffer(s.samples.size() * sizeof(LensSample), s.samples.data());
+            frame.samples = bind(samples);
+            frame.spp = s.spp;
+        }
         if (s.exact) {
             frame.exactRadius = s.exact;
             work = buffer(frame.workBytes());
@@ -128,7 +146,7 @@ class Gpu {
 };
 // Largest difference, relative to the tolerance of the contract: 1e-4 + 1e-3 of the reference.
 float compare(Gpu &gpu, Scene s) {
-    if (!s.exact) { // the work memory must not change the result
+    if (!s.exact && !s.spp) { // the work memory must not change the result
         s.exact = 64;
         auto name = s.name;
         s.name += ", tiles";
@@ -139,7 +157,8 @@ float compare(Gpu &gpu, Scene s) {
             return tiled;
     }
     CpuSession session;
-    auto cpu = session.process({{s.w, s.h}, s.lens, Mode::Realtime, s.guides, s.sharp}, true);
+    CHECK(!s.model || session.load(s.model, s.mode()));
+    auto cpu = session.process({{s.w, s.h}, s.lens, s.mode(), s.guides, s.sharp, s.samples, s.spp}, true);
     auto out = gpu.resolve(s);
     float worst = 0, expected = 0, got = 0;
     U at = 0;
@@ -153,6 +172,50 @@ float compare(Gpu &gpu, Scene s) {
     std::cout << s.name << ": " << worst << " of the tolerance, at " << at % s.w << "," << at / s.w << " CPU "
               << expected << " GPU " << got << "\n";
     return worst;
+}
+// Every kind of depth at once, a slope through the focus with radii below one pixel, bright points in the corners and on the borders, disk and blades, with and
+// without the supplied models.
+bool parity(Gpu &gpu) {
+    bool ok = true;
+    Scene s{"", 101, 67};
+    for (U i = 0; i < s.n; ++i) {
+        int x = i % s.w, y = i / s.w;
+        float v = .01f * (i * 37 % 101);
+        bool nearObject = std::hypot(x - 30.f, y - 30.f) < 12 || x == 98 || y == 0;
+        s.guides[i].z = nearObject                  ? 1.f + .004f * y
+                        : (x / 11 + y / 9) % 4 == 0 ? 2.f
+                        : (x / 11 + y / 9) % 7 == 1 ? INFINITY
+                        : (x / 11 + y / 9) % 7 == 2 ? 0.f
+                        : (x / 11 + y / 9) % 7 == 3 ? .02f
+                        : (x / 11 + y / 9) % 7 > 4  ? 1.5f + .012f * x
+                                                    : 5.f + .01f * x;
+        bool corner = (x == 0 || x == 100) && (y == 0 || y == 66);
+        s.sharp[i] = corner || i % 401 == 0 ? RGB{40, 30, 20} : RGB{v, .3f, .2f};
+    }
+    for (const char *model : {(const char *)nullptr, CYNDOF_MODELS "/rt.cnd"})
+        for (U blades : {0u, 3u, 4u, 5u, 6u, 7u})
+            for (float cap : {2.f, 11.f}) {
+                s.lens = {2, .045f * cap, 1.05f, cap, blades, blades ? .4f : 0};
+                s.model = model;
+                s.name = std::string(model ? "rt.cnd, " : "analytic, ") + std::to_string(blades) + " blades, cap " +
+                         std::to_string(int(cap));
+                ok &= compare(gpu, s) <= 1;
+            }
+    s.lens = {2, .3f, 1.05f, 7};
+    for (const char *model : {(const char *)nullptr, CYNDOF_MODELS "/pt.cnd"})
+        for (U spp : {1u, 2u, 4u}) {
+            s.model = model;
+            s.spp = spp;
+            s.samples.clear();
+            for (U i = 0; i < s.n; ++i)
+                for (U j = 0; j < spp; ++j)
+                    s.samples.push_back({s.sharp[i] * (.7f + .1f * float((i + 3 * j) % 7)),
+                                         s.guides[i].z ? s.guides[i].z * (1 + .1f * j) : 3, {.5f, .5f},
+                                         {.2f * j, .1f * float(i % 7)}, j, 1.f + j});
+            s.name = std::string(model ? "pt.cnd, " : "analytic, ") + std::to_string(spp) + " samples";
+            ok &= compare(gpu, s) <= 1;
+        }
+    return ok;
 }
 float brightness(float x) { return std::log1p(x); }
 // Large blurs read blocks of pixels. The light of a point must be kept, and an image with near, sharp and far
@@ -258,6 +321,7 @@ int main(int argc, char **argv) try {
         s.name += " and near floor";
         ok &= compare(gpu, s) <= 1;
     }
+    ok &= parity(gpu);
     ok &= blocks(gpu);
     {
         // Large image, wide cap, nothing to blur: the cost must not depend on the cap any more.
