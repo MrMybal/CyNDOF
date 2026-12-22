@@ -8,6 +8,16 @@ Corrections de l’audit du 22 décembre 2026. Les captures CNF1 et les modèles
 
 - **B1, un déplacement lent ne rend plus floue une image nette.** L’historique était lu au pixel le plus proche. Un mouvement de 0,4 px par image mélangeait donc une image décalée à la nouvelle : 16 à 23 % du contraste d’une texture de 6 pixels disparaissait, dans les deux modes. Il est maintenant interpolé (Catmull-Rom, ou bilinéaire au bord d’une autre surface) entre des pixels de la même surface, ce qui laisse 1 à 2 %. En Realtime, une couche nette (rayon jusqu’à 0,5 px) n’a plus d’historique : le résultat est l’entrée, et `nearHistory` ou `farHistory` y vaut 0. **Les résultats changent** avec historique quand le mouvement n’est pas un nombre entier de pixels, et dans le plan net.
 - **B2, un pixel sans profondeur ne bave plus sur le GPU.** `Resolve.slang` prenait la profondeur 0 pour un objet collé à l’objectif, avec le flou maximal, alors que le contrat dit « indisponible ». Un tel pixel reste maintenant intact et n’atteint pas ses voisins, comme sur le CPU. **Les résultats GPU changent** là où la profondeur vaut 0. Les shaders qui incluent `CyNDOF.slang` peuvent renvoyer la nouvelle constante `ndNoDepth` depuis `ndCoc` pour obtenir ce comportement ; ceux qui ne la renvoient jamais ne changent pas. Vérifié sur une RTX 3090 par le nouveau test `gpu`. SPIR-V à recompiler.
+- **O1, le coût GPU suit le flou.** Chaque pixel lisait tous ses voisins jusqu’au plafond, même dans une image nette. Avec la nouvelle mémoire facultative `VkFrame::work` (`workBytes()`, environ 1 Mio en 1080p, 22 Mio quand les blocs de 4 pixels servent), `record` cherche d’abord ce qui peut atteindre chaque tuile de 8 pixels, et les pixels nets s’arrêtent là. Au-delà de `VkFrame::exactRadius` (8 px par défaut), le filtre lit des blocs de 2 puis 4 pixels : la lumière est conservée, le bord du bokeh est un peu plus doux et un point peut se décaler de 1,5 px au plus. Sur une RTX 3090 en 1080p, filtre analytique :
+
+  | Plafond | Image nette | Objet proche sur un sixième | Tout est flou |
+  |---|---|---|---|
+  | 7 px | 1,3 à 0,13 ms | 1,3 à 0,37 ms | 2,2 à 2,6 ms |
+  | 12 px | 3,5 à 0,23 ms | 3,5 à 0,69 ms | 3,8 à 2,8 ms |
+  | 24 px | 11,4 à 0,31 ms | 11,9 à 0,56 ms | 15,3 à 1,5 ms |
+  | 64 px | 82 à 0,33 ms | 81 à 2,3 ms | 110 à 7,7 ms |
+
+  **API** : le layout du pipeline demande `VkSession::pushBytes` (84) octets de push constants au lieu de 68, et `Resolve.spv` est à recompiler. Sans mémoire de travail, les résultats ne changent pas. Les shaders qui incluent `CyNDOF.slang` et appellent `ndSpatial` gardent leurs résultats et leur coût ; `ndGather` est la nouvelle entrée pour ceux qui savent ce qui atteint un pixel.
 
 ## Limites connues
 

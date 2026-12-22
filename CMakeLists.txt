@@ -68,6 +68,10 @@ if(CYNDOF_ENABLE_VULKAN)
     target_compile_definitions(cyndof_gpu_tests PRIVATE
       CYNDOF_SPIRV="${CMAKE_CURRENT_BINARY_DIR}/Resolve.spv" CYNDOF_MODELS="${CMAKE_CURRENT_SOURCE_DIR}/models")
     add_test(NAME gpu COMMAND cyndof_gpu_tests)
+    add_test(NAME host-shader COMMAND "${CYNDOF_SLANGC}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/host.slang"
+      -I "${CMAKE_CURRENT_SOURCE_DIR}/shaders" -entry csHost -stage compute -target spirv -profile spirv_1_6
+      -o "${CMAKE_CURRENT_BINARY_DIR}/host.spv")
+    set_tests_properties(host-shader PROPERTIES LABELS gpu)
     set_tests_properties(gpu PROPERTIES LABELS gpu ENVIRONMENT "CYNNL_THREADS=1" SKIP_RETURN_CODE 77 TIMEOUT 60)
   endif()
 endif()

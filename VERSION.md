@@ -8,6 +8,16 @@ Corrections of the audit of 2026-12-22. The CNF1 captures and the CNDF v1 models
 
 - **B1, a slow movement no longer blurs a sharp image.** The history was read at the nearest pixel, so a movement of 0.4 px per frame mixed a shifted image with the current one: 16 to 23% of the contrast of a 6-pixel texture was lost, in both modes. It is now interpolated (Catmull-Rom, or bilinear next to another surface) between pixels of the same surface, which leaves 1 to 2%. In Realtime, a layer in focus (radius up to 0.5 px) has no history: the result is the input, and `nearHistory` or `farHistory` is 0 there. **Results change** with history when the movement is not a whole number of pixels, and in focus.
 - **B2, a pixel without depth no longer spreads on the GPU.** `Resolve.slang` took depth 0 for an object against the lens, with the largest blur, while the contract says "unavailable". Such a pixel now stays as it is and does not reach its neighbours, as on the CPU. **GPU results change** where the depth is 0. Shaders that include `CyNDOF.slang` can return the new constant `ndNoDepth` from `ndCoc` to get the same behaviour; those that never return it are not affected. Checked on an RTX 3090 by the new test `gpu`. SPIR-V: compile again.
+- **O1, the GPU cost follows the blur.** Every pixel read all its neighbours up to the cap, even in a sharp image. With the new optional `VkFrame::work` memory (`workBytes()`, about 1 MiB at 1080p, 22 MiB when blocks of 4 pixels are used), `record` first finds what can reach each tile of 8 pixels, and sharp pixels stop there. Above `VkFrame::exactRadius` (8 px by default), the filter reads blocks of 2 then 4 pixels: the light is kept, the edge of the bokeh is slightly softer, and a point can move by up to 1.5 px. On an RTX 3090 at 1080p, analytic filter:
+
+  | Cap | In focus | Near object on a sixth | All blurred |
+  |---|---|---|---|
+  | 7 px | 1.3 to 0.13 ms | 1.3 to 0.37 ms | 2.2 to 2.6 ms |
+  | 12 px | 3.5 to 0.23 ms | 3.5 to 0.69 ms | 3.8 to 2.8 ms |
+  | 24 px | 11.4 to 0.31 ms | 11.9 to 0.56 ms | 15.3 to 1.5 ms |
+  | 64 px | 82 to 0.33 ms | 81 to 2.3 ms | 110 to 7.7 ms |
+
+  **API**: the pipeline layout needs `VkSession::pushBytes` (84) bytes of push constants instead of 68, and `Resolve.spv` must be compiled again. Without work memory the results do not change. Shaders that include `CyNDOF.slang` and call `ndSpatial` keep their results and their cost; `ndGather` is the new entry for those that know what reaches a pixel.
 
 ## Known limitations
 
