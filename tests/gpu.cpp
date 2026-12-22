@@ -121,7 +121,8 @@ class Gpu {
             work = buffer(frame.workBytes());
             frame.work = bind(work);
         }
-        VkSession session(pipeline, layout, 1);
+        // An odd number of repetitions uses the table of the device, an even one the global functions.
+        VkSession session(pipeline, layout, 1, repeat % 2 ? &host->ctx().table() : nullptr);
         auto clock = cynnl::vk::VkTimestampProfiler::create(host->ctx(), 2);
         CHECK(clock.ok());
         ms = INFINITY;

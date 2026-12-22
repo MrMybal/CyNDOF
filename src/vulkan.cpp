@@ -57,19 +57,23 @@ void VkSession::record(VkCommandBuffer cmd, const VkFrame &f) {
            f.height,        f.hidden,         f.spp,           f.lens.scale(f.height), 1 / f.lens.focus,
            f.lens.cap,      f.lens.rotation,  f.lens.blades,   0,                      groups[4].address,
            f.exactRadius};
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    const auto bind = table ? table->vkCmdBindPipeline : vkCmdBindPipeline;
+    const auto push = table ? table->vkCmdPushConstants : vkCmdPushConstants;
+    const auto dispatch = table ? table->vkCmdDispatch : vkCmdDispatch;
+    const auto wait = table ? table->vkCmdPipelineBarrier : vkCmdPipelineBarrier;
+    bind(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     auto run = [&](Step s) {
         p.step = s.id;
-        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, VkSession::pushBytes, &p);
-        vkCmdDispatch(cmd, (f.width + 8 * s.size - 1) / (8 * s.size), (f.height + 8 * s.size - 1) / (8 * s.size), 1);
+        push(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, VkSession::pushBytes, &p);
+        dispatch(cmd, (f.width + 8 * s.size - 1) / (8 * s.size), (f.height + 8 * s.size - 1) / (8 * s.size), 1);
     };
     if (!work)
         return run(direct);
     auto barrier = [&] {
         VkMemoryBarrier all{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
                             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1,
-                             &all, 0, nullptr, 0, nullptr);
+        wait(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &all, 0, nullptr,
+             0, nullptr);
     };
     barrier(); // the previous image may still read the work memory
     run(tiles);

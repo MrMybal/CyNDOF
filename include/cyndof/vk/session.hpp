@@ -26,11 +26,15 @@ class VkSession {
     VkPipeline pipeline;
     VkPipelineLayout layout;
     U slots;
+    const VolkDeviceTable *table;
     bool ready = false;
 
   public:
     static constexpr U pushBytes = 84; // compute push constants of the pipeline layout
-    VkSession(VkPipeline p, VkPipelineLayout l, U count) : pipeline(p), layout(l), slots(count) {}
+    // Without a table (VkContext::table() for a CyNNL host), the global functions of volk must be loaded.
+    // The table must outlive the session.
+    VkSession(VkPipeline p, VkPipelineLayout l, U count, const VolkDeviceTable *t = nullptr)
+        : pipeline(p), layout(l), slots(count), table(t) {}
     void beginFrame(U slot);
     void record(VkCommandBuffer, const VkFrame &);
     // Optional batched inference for hosts that prepare separate feature buffers.

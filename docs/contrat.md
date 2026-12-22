@@ -24,7 +24,7 @@ auto output = session.process(input, true);
 
 ## Vulkan 1.3 et Slang
 
-Lier `cyndof::vk`, inclure `<cyndof/vk/session.hpp>`. L’hôte crée le pipeline compute avec `Resolve.spv`, entrée `csResolve`, sans descripteur, 84 octets de push constants compute (`VkSession::pushBytes`), adressage physique 64 bits, scalar block layout, fonctions Volk chargées. Le modèle brut correspond à `loadModel(path, mode).mlpMasterParams()` à copier pendant que le réseau est vivant. Les matrices sont en ordre sortie × entrée suivies des biais.
+Lier `cyndof::vk`, inclure `<cyndof/vk/session.hpp>`. L’hôte crée le pipeline compute avec `Resolve.spv`, entrée `csResolve`, sans descripteur, 84 octets de push constants compute (`VkSession::pushBytes`), adressage physique 64 bits, scalar block layout, fonctions Volk globales chargées ou table `VolkDeviceTable` passée au constructeur. Le modèle brut correspond à `loadModel(path, mode).mlpMasterParams()` à copier pendant que le réseau est vivant. Les matrices sont en ordre sortie × entrée suivies des biais.
 
 ```cpp
 // Les Binding contiennent une adresse Vulkan et une taille en octets.
